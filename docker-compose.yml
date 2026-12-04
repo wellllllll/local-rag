@@ -1,0 +1,12 @@
+services:
+  private-rag:
+    build: .
+    image: private-rag:latest
+    container_name: private-rag
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ef">
+  <title>私有知识库</title>
+  <link rel="stylesheet" href="/static/workspace.css">
+  <script src="/static/workspace.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">▤</span><h1>私有知识库</h1></div>
+    <details class="system">
+      <summary><span class="status-dot" id="status-dot"></span><span id="status">连接中</span></summary>
+      <div id="system-info" class="system-info"></div>
+    </details>
+  </header>
+  <main class="workspace">
+    <aside class="library">
+      <div class="library-heading">
+        <h2>资料库</h2><span class="count" id="file-count">—</span>
+      </div>
+      <button class="drop" id="drop" type="button">
+        <span class="upload-icon" aria-hidden="true">↑</span>
+        <strong>上传资料</strong>
+        <span>点击选择或拖入多个文件</span>
+      </button>
+      <input type="file" id="file" accept=".txt,.md,.markdown,.log,.pdf,.docx,.csv" multiple hidden>
+      <p class="file-format">PDF、DOCX、CSV、TXT、MD、LOG · 单个 ≤ 30 MB</p>
+      <p id="file-status" class="file-status" role="status" hidden></p>
+      <div class="list-heading">
+        <h3>已入库文档</h3><span id="chunk-count"></span>
+      </div>
+      <input id="filter" class="filter" type="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
+      <div class="files" id="files"></div>
+    </aside>
+    <section class="conversation" aria-labelledby="chat-title">
+      <div class="chat-heading">
+        <div><h2 id="chat-title">知识问答</h2><p>从你的资料中寻找答案</p></div>
+        <button id="reset" class="secondary" type="button" disabled>＋ 新对话</button>
+      </div>
+      <div class="chat" id="chat" role="log" aria-label="对话记录">
+        <div class="welcome" id="welcome">
+          <div class="welcome-mark" aria-hidden="true">✳</div>
+          <h2>今天想查什么？</h2>
+          <p>上传资料后开始提问，回答中的引用可以展开查看原文。</p>
+          <div class="suggestions" aria-label="示例问题">
+            <button type="button">这份资料讲了什么？</button>
+            <button type="button">有哪些关键结论？</button>
+            <button type="button">有哪些需要落实的事项？</button>
+          </div>
+        </div>
+      </div>
+      <form class="composer" id="composer">
+        <div class="composer-box">
+          <textarea id="question" aria-label="输入问题" maxlength="4000" rows="2" placeholder="输入你想了解的问题…"></textarea>
+          <div class="composer-actions">
+            <label for="scope">检索范围</label>
+            <select id="scope"><option value="">全部文档</option></select>
+            <button class="send" id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
+          </div>
+        </div>
+        <p class="keyboard-hint">Enter 发送 · Shift + Enter 换行</p>
+      </form>
+    </section>
+  </main>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form method="dialog">
+      <h2 id="delete-title">删除文档？</h2>
+      <p id="delete-name"></p>
+      <p>该文件及其索引将从资料库移除。</p>
+      <div class="dialog-actions"><button class="secondary" value="cancel" autofocus>取消</button><button class="danger" value="delete">删除</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

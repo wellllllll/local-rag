@@ -1,0 +1,150 @@
+"""私有知识库服务入口：文件上传 + LangGraph 问答。"""
+from __future__ import annotations
+
+import logging
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from .config import UPLOAD_DIR, load_settings
+from .graph import build_chat_model, build_graph
+from .ingest import MAX_UPLOAD_BYTES, ingest_path, safe_filename, save_upload
+from .vectorstore import KnowledgeBase
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("rag.main")
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = load_settings()
+    logger.info("初始化知识库，LLM=%s, base=%s", settings.llm_model, settings.llm_base_url)
+    kb = KnowledgeBase(settings)
+    app.state.settings = settings
+    app.state.kb = kb
+    app.state.llm = build_chat_model(settings) if settings.llm_ready else None
+    app.state.graph = build_graph(kb, app.state.llm, settings) if app.state.llm else None
+    yield
+
+
+app = FastAPI(title="Private RAG", version="1.0.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+class QueryRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    top_k: Optional[int] = Field(default=None, ge=1, le=20)
+    file_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    s: Any = app.state.settings
+    kb: KnowledgeBase = app.state.kb
+    return {
+        "status": "ok",
+        "llm_ready": s.llm_ready,
+        "llm_model": s.llm_model,
+        "llm_base_url": s.llm_base_url,
+        "embedding_provider": kb.provider,
+        "embedding_model": s.embedding_model if kb.provider == "api" else kb.provider,
+        "collection": kb.collection_name,
+        "chunks": kb.count(),
+        "files": len(kb.list_files()),
+    }
+
+
+@app.get("/api/documents")
+def documents() -> list[dict[str, Any]]:
+    return app.state.kb.list_files()
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)) -> dict[str, Any]:
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="文件超过 30 MB 上限")
+    display_name = safe_filename(file.filename or "upload")
+    return await run_in_threadpool(index_upload, content, display_name)
+
+
+def index_upload(content: bytes, display_name: str) -> dict[str, Any]:
+    try:
+        file_id, path = save_upload(content, display_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        chunks = ingest_path(path, file_id, display_name, app.state.settings)
+    except Exception as exc:
+        path.unlink(missing_ok=True)
+        app.state.kb.delete_file(file_id)
+        logger.exception("文件解析失败")
+        raise HTTPException(status_code=400, detail="文件无法解析，请检查格式和文件内容") from exc
+    if not chunks:
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="没有可索引的文本。扫描版 PDF 请先进行文字识别")
+    try:
+        added = app.state.kb.add(chunks, file_id)
+    except Exception as exc:
+        logger.exception("文档入库失败")
+        app.state.kb.delete_file(file_id)
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="文档入库失败，请稍后重试") from exc
+    return {"file_id": file_id, "filename": display_name, "chunks": added}
+
+
+@app.delete("/api/documents/{file_id}")
+def delete_document(file_id: str) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id):
+        raise HTTPException(status_code=404, detail="文档不存在")
+    removed = app.state.kb.delete_file(file_id)
+    for path in UPLOAD_DIR.glob(f"{file_id}.*"):
+        path.unlink(missing_ok=True)
+    return {"file_id": file_id, "removed_chunks": removed}
+
+
+@app.post("/api/query")
+def query(req: QueryRequest) -> dict[str, Any]:
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="请输入问题")
+    if app.state.graph is None:
+        raise HTTPException(
+            status_code=503,
+            detail="请在 .env 中配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY 后重启服务",
+        )
+    state: dict[str, Any] = {
+        "question": question,
+        "history": req.history[-6:],
+        "rewrite_count": 0,
+        "top_k": req.top_k,
+        "file_id": req.file_id,
+    }
+    try:
+        result = app.state.graph.invoke(state)
+    except Exception as exc:
+        logger.exception("问答失败")
+        raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
+    return {
+        "answer": result.get("answer", ""),
+        "sources": result.get("sources", []),
+        "used_query": result.get("rewritten_question") or question,
+    }
