@@ -21,6 +21,8 @@ logger = logging.getLogger("rag.ingest")
 
 SUPPORTED_EXT = {".txt", ".md", ".markdown", ".log", ".pdf", ".docx", ".csv"}
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+MARKDOWN_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+MARKDOWN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def safe_filename(name: str) -> str:
@@ -56,8 +58,40 @@ def _load(path: Path) -> list[Document]:
     return loader.load()
 
 
+def _split_markdown_sections(doc: Document) -> list[Document]:
+    """按 ATX 标题划分章节，保留标题和正文原有格式。"""
+    lines = doc.page_content.splitlines(keepends=True)
+    starts = [0]
+    fence = ""
+
+    for index, line in enumerate(lines):
+        line = line.rstrip("\r\n")
+        if index == 0:
+            line = line.removeprefix("\ufeff")
+        match = MARKDOWN_FENCE.match(line)
+        if match:
+            marker, rest = match.groups()
+            if fence:
+                if marker.startswith(fence) and not rest.strip(" \t"):
+                    fence = ""
+            elif marker[0] == "~" or "`" not in rest:
+                fence = marker
+        elif not fence and index and MARKDOWN_HEADING.match(line):
+            starts.append(index)
+
+    if len(starts) == 1:
+        return [doc]
+
+    return [
+        Document(page_content="".join(lines[start:end]), metadata=doc.metadata)
+        for start, end in zip(starts, starts[1:] + [len(lines)])
+    ]
+
+
 def ingest_path(path: Path, file_id: str, display_name: str, settings: Settings) -> list[Document]:
     docs = _load(path)
+    if path.suffix.lower() in {".md", ".markdown"}:
+        docs = [section for doc in docs for section in _split_markdown_sections(doc)]
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,

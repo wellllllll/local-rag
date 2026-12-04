@@ -63,6 +63,8 @@ docker compose up -d --build
 | DELETE | `/api/documents/{file_id}` | 删除文件及其向量 |
 | POST | `/api/query` | `{"question":"...", "history":[], "top_k":4}`，可传入 `file_id` 将检索限定为指定文档 |
 
+查询并用 Chroma 向量检索和 BM25 关键词检索。两路候选按倒数排名融合（RRF）合并去重，再由问答模型按相关性重排。`sources` 按最终顺序返回，最多 `top_k` 条。每条来源的 `score` 为召回阶段的 RRF 分数。
+
 示例：
 
 ```bash

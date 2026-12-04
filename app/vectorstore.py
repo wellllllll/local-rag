@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
+from threading import RLock
 from typing import Any, Optional
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
+from .bm25 import BM25Index
 from .config import CHROMA_DIR, Settings
 from .embeddings import build_embeddings
 
@@ -23,20 +26,26 @@ class KnowledgeBase:
             embedding_function=self.embeddings,
             persist_directory=str(CHROMA_DIR),
         )
+        self._index_lock = RLock()
+        self._bm25: BM25Index | None = None
         logger.info("向量库就绪：collection=%s, dir=%s", self.collection_name, CHROMA_DIR)
 
     def add(self, docs: list[Document], file_id: str) -> int:
         if not docs:
             return 0
-        self.delete_file(file_id)
-        self.store.add_documents(docs)
+        with self._index_lock:
+            self.delete_file(file_id)
+            self._bm25 = None
+            self.store.add_documents(docs)
         return len(docs)
 
     def delete_file(self, file_id: str) -> int:
-        existing = self.store.get(where={"file_id": file_id}, include=[])
-        ids = existing.get("ids") or []
-        if ids:
-            self.store.delete(ids=ids)
+        with self._index_lock:
+            existing = self.store.get(where={"file_id": file_id}, include=[])
+            ids = existing.get("ids") or []
+            if ids:
+                self._bm25 = None
+                self.store.delete(ids=ids)
         return len(ids)
 
     def search(
@@ -52,6 +61,31 @@ class KnowledgeBase:
         if threshold > 0:
             results = [item for item in results if 1 / (1 + float(item[1])) >= threshold]
         return results
+
+    def hybrid_search(self, query: str, k: int, file_id: str | None = None) -> list[tuple[Document, float]]:
+        with self._index_lock:
+            if self._bm25 is None:
+                data = self.store.get(include=["documents", "metadatas"])
+                self._bm25 = BM25Index(
+                    Document(id=doc_id, page_content=content, metadata=metadata or {})
+                    for doc_id, content, metadata in zip(
+                        data["ids"], data["documents"], data["metadatas"]
+                    )
+                )
+            index = self._bm25
+            vector_hits = self.search(query, k=k, file_id=file_id)
+
+        keyword_hits = index.search(query, k=k, file_id=file_id)
+        # RRF 合并两路排名，避免直接比较向量距离和 BM25 分数。
+        documents: dict[str, Document] = {}
+        scores: dict[str, float] = defaultdict(float)
+        for hits in ([doc for doc, _ in vector_hits], keyword_hits):
+            for rank, doc in enumerate(hits, 1):
+                documents[doc.id] = doc
+                scores[doc.id] += 1 / (60 + rank)
+
+        ranked = sorted(scores, key=scores.__getitem__, reverse=True)
+        return [(documents[doc_id], scores[doc_id]) for doc_id in ranked]
 
     def count(self) -> int:
         return int(self.store._collection.count())
