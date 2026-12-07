@@ -9,5 +9,8 @@ __pycache__/
 .git-credentials
 data/uploads/*
 data/chroma/*
+data/sessions.db
+data/sessions.db-wal
+data/sessions.db-shm
 !data/uploads/.gitkeep
 !data/chroma/.gitkeep

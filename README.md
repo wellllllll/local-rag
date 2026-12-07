@@ -11,9 +11,10 @@ app/
   vectorstore.py  Chroma 向量库封装
   ingest.py       txt/md/pdf/docx/csv 解析与切片
   graph.py        LangGraph 问答流程
+  sessions.py     历史会话持久化（SQLite）
   main.py         FastAPI 服务与接口
   static/         内置 Web 界面
-data/             上传文件与向量库持久化目录
+data/             上传文件、向量库与会话库持久化目录
 scripts/          部署脚本
 ```
 
@@ -33,7 +34,20 @@ docker compose up -d --build
 
 打开 `http://服务器IP:8000`。
 
-在「资料库」中可以批量选择或拖入文档，并按文件名查找已入库的文件。提问时可在「检索范围」选择全部文档或指定文件，点击回答下方的引用即可展开资料片段。切换检索范围会重新开始记录对话上下文，点击「新对话」可清空页面中的问答记录。
+页面采用主流 Agent 的布局：左侧是导航与历史会话，右侧是主内容区，通过左上角导航在「问答」和「资料库」两个页面之间切换（地址栏 `?view=library` 可直达）。
+
+**问答页**
+
+- 每轮问答会自动存入历史会话（`data/sessions.db`），点击「＋ 新对话」只会清空当前页面，之前的对话仍保留在左侧列表里，随时可以点回去继续追问，引用来源也会一并恢复。
+- 会话按「今天 / 昨天 / 最近 7 天 / 更早」分组，可按标题或内容搜索，鼠标移上去可以重命名（✎）或删除（✕）。
+- 当前会话会写进地址栏（`?session=<id>`），刷新页面后自动回到同一个会话。
+- 提问时可在输入框下方选择「检索范围」：全部文档或指定文件，页头会显示当前范围；点击回答下方的引用即可展开资料片段。切换检索范围会开启一个新对话（上下文不跨范围混用），旧对话同样保留在历史会话中。
+
+**资料库页**
+
+- 批量选择或拖入文档上传，按文件名搜索已入库文档；每行显示片段数、文件大小和上传时间。
+- 「仅检索此文档」会跳回问答页并把检索范围限定到该文件；「删除」会移除文件及其索引。
+- 最多保留 200 个会话、每个会话 200 条消息，超出后自动淘汰最久未更新的记录。
 
 ## 模型配置
 
@@ -57,11 +71,16 @@ docker compose up -d --build
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | 模型、嵌入方案、分块数等状态 |
+| GET | `/api/health` | 模型、嵌入方案、分块数、会话数等状态 |
 | POST | `/api/upload` | multipart 上传文档，返回 file_id 与分块数 |
-| GET | `/api/documents` | 已入库文件列表 |
+| GET | `/api/documents` | 已入库文件列表，含 `chunks`、`size`、`uploaded_at` |
 | DELETE | `/api/documents/{file_id}` | 删除文件及其向量 |
-| POST | `/api/query` | `{"question":"...", "history":[], "top_k":4}`，可传入 `file_id` 将检索限定为指定文档 |
+| GET | `/api/sessions` | 历史会话列表（按更新时间倒序） |
+| POST | `/api/sessions` | 手动新建空会话，可带 `title` |
+| GET | `/api/sessions/{session_id}` | 会话详情，含全部消息与引用来源 |
+| PATCH | `/api/sessions/{session_id}` | 重命名会话，`{"title":"..."}` |
+| DELETE | `/api/sessions/{session_id}` | 删除会话及其消息 |
+| POST | `/api/query` | `{"question":"...", "history":[], "top_k":4}`，可传入 `file_id` 将检索限定为指定文档；可传 `session_id` 把本轮问答写入指定会话，不传或会话已不存在时自动新建，并在响应 `session` 字段返回会话信息 |
 
 查询并用 Chroma 向量检索和 BM25 关键词检索。两路候选按倒数排名融合（RRF）合并去重，再由问答模型按相关性重排。`sources` 按最终顺序返回，最多 `top_k` 条。每条来源的 `score` 为召回阶段的 RRF 分数。
 

@@ -9,67 +9,126 @@
   <script src="/static/workspace.js" defer></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">▤</span><h1>私有知识库</h1></div>
-    <details class="system">
-      <summary><span class="status-dot" id="status-dot"></span><span id="status">连接中</span></summary>
-      <div id="system-info" class="system-info"></div>
-    </details>
-  </header>
-  <main class="workspace">
-    <aside class="library">
-      <div class="library-heading">
-        <h2>资料库</h2><span class="count" id="file-count">—</span>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">▤</span>
+        <h1>私有知识库</h1>
       </div>
-      <button class="drop" id="drop" type="button">
-        <span class="upload-icon" aria-hidden="true">↑</span>
-        <strong>上传资料</strong>
-        <span>点击选择或拖入多个文件</span>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item" id="nav-chat" type="button" data-view="chat" aria-current="page">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5h12a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 14.5H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span>问答</span>
+        </button>
+        <button class="nav-item" id="nav-library" type="button" data-view="library">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h4.5A1.5 1.5 0 0 1 10 5v11.5a1.5 1.5 0 0 0-1.5-1.5H4V3.5Zm12 0h-4.5A1.5 1.5 0 0 0 10 5v11.5a1.5 1.5 0 0 1 1.5-1.5H16V3.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span>资料库</span>
+          <span class="count" id="file-count">—</span>
+        </button>
+      </nav>
+      <button class="new-chat" id="new-chat" type="button">＋ 新对话</button>
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-expanded="false" aria-controls="history-panel">
+        <span>历史会话</span><span class="count" id="session-count">—</span>
       </button>
-      <input type="file" id="file" accept=".txt,.md,.markdown,.log,.pdf,.docx,.csv" multiple hidden>
-      <p class="file-format">PDF、DOCX、CSV、TXT、MD、LOG · 单个 ≤ 30 MB</p>
-      <p id="file-status" class="file-status" role="status" hidden></p>
-      <div class="list-heading">
-        <h3>已入库文档</h3><span id="chunk-count"></span>
+      <div class="history-panel" id="history-panel">
+        <input id="session-filter" class="filter" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off">
+        <div class="sessions" id="sessions" role="list" aria-label="历史会话列表"></div>
       </div>
-      <input id="filter" class="filter" type="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
-      <div class="files" id="files"></div>
+      <details class="system">
+        <summary><span class="status-dot" id="status-dot"></span><span id="status">连接中</span></summary>
+        <div id="system-info" class="system-info"></div>
+      </details>
     </aside>
-    <section class="conversation" aria-labelledby="chat-title">
-      <div class="chat-heading">
-        <div><h2 id="chat-title">知识问答</h2><p>从你的资料中寻找答案</p></div>
-        <button id="reset" class="secondary" type="button" disabled>＋ 新对话</button>
-      </div>
-      <div class="chat" id="chat" role="log" aria-label="对话记录">
-        <div class="welcome" id="welcome">
-          <div class="welcome-mark" aria-hidden="true">✳</div>
-          <h2>今天想查什么？</h2>
-          <p>上传资料后开始提问，回答中的引用可以展开查看原文。</p>
-          <div class="suggestions" aria-label="示例问题">
-            <button type="button">这份资料讲了什么？</button>
-            <button type="button">有哪些关键结论？</button>
-            <button type="button">有哪些需要落实的事项？</button>
+
+    <main class="main">
+      <section class="view view-chat" id="view-chat" aria-labelledby="chat-title">
+        <header class="chat-heading">
+          <div class="chat-heading-text">
+            <h2 id="chat-title">知识问答</h2>
+            <p>从你的资料中寻找答案</p>
+          </div>
+          <span class="scope-chip" id="scope-chip" hidden></span>
+        </header>
+        <div class="chat" id="chat" role="log" aria-label="对话记录">
+          <div class="welcome" id="welcome">
+            <div class="welcome-mark" aria-hidden="true">✳</div>
+            <h2>今天想查什么？</h2>
+            <p>上传资料后开始提问，回答中的引用可以展开查看原文。</p>
+            <div class="suggestions" aria-label="示例问题">
+              <button type="button">这份资料讲了什么？</button>
+              <button type="button">有哪些关键结论？</button>
+              <button type="button">有哪些需要落实的事项？</button>
+            </div>
           </div>
         </div>
-      </div>
-      <form class="composer" id="composer">
-        <div class="composer-box">
-          <textarea id="question" aria-label="输入问题" maxlength="4000" rows="2" placeholder="输入你想了解的问题…"></textarea>
-          <div class="composer-actions">
-            <label for="scope">检索范围</label>
-            <select id="scope"><option value="">全部文档</option></select>
-            <button class="send" id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
+        <form class="composer" id="composer">
+          <div class="composer-box">
+            <textarea id="question" aria-label="输入问题" maxlength="4000" rows="2" placeholder="输入你想了解的问题…"></textarea>
+            <div class="composer-actions">
+              <label for="scope">检索范围</label>
+              <select id="scope"><option value="">全部文档</option></select>
+              <button class="send" id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
+            </div>
+          </div>
+          <p class="keyboard-hint">Enter 发送 · Shift + Enter 换行</p>
+        </form>
+      </section>
+
+      <section class="view view-library" id="view-library" aria-labelledby="library-title" hidden>
+        <header class="page-heading">
+          <div>
+            <h2 id="library-title">资料库</h2>
+            <p>上传并管理用于问答的私有文档</p>
+          </div>
+          <div class="page-stats">
+            <span class="stat"><strong id="doc-total">—</strong> 篇文档</span>
+            <span class="stat"><strong id="chunk-count">—</strong> 个片段</span>
+          </div>
+        </header>
+        <div class="library-body">
+          <button class="drop" id="drop" type="button">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong class="drop-title">上传资料</strong>
+            <span class="drop-hint">点击选择文件，或把文件直接拖到这里</span>
+            <span class="drop-rules">
+              <span class="rule">PDF</span>
+              <span class="rule">DOCX</span>
+              <span class="rule">CSV</span>
+              <span class="rule">TXT</span>
+              <span class="rule">MD</span>
+              <span class="rule">LOG</span>
+              <span class="rule plain">单个文件 ≤ 30 MB</span>
+              <span class="rule plain">上传后自动切片并建立索引</span>
+            </span>
+          </button>
+          <p id="file-status" class="file-status" role="status" hidden></p>
+          <input type="file" id="file" accept=".txt,.md,.markdown,.log,.pdf,.docx,.csv" multiple hidden>
+
+          <div class="doc-panel">
+            <div class="list-heading">
+              <h3>已入库文档 <span class="count" id="doc-count">0</span></h3>
+              <input id="filter" class="filter inline" type="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
+            </div>
+            <div class="doc-table" id="files" role="table" aria-label="已入库文档"></div>
           </div>
         </div>
-        <p class="keyboard-hint">Enter 发送 · Shift + Enter 换行</p>
-      </form>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
+
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form method="dialog">
       <h2 id="delete-title">删除文档？</h2>
       <p id="delete-name"></p>
       <p>该文件及其索引将从资料库移除。</p>
+      <div class="dialog-actions"><button class="secondary" value="cancel" autofocus>取消</button><button class="danger" value="delete">删除</button></div>
+    </form>
+  </dialog>
+  <dialog id="session-dialog" aria-labelledby="session-delete-title">
+    <form method="dialog">
+      <h2 id="session-delete-title">删除会话？</h2>
+      <p id="session-delete-name"></p>
+      <p>该会话的问答记录将被永久删除，无法恢复。</p>
       <div class="dialog-actions"><button class="secondary" value="cancel" autofocus>取消</button><button class="danger" value="delete">删除</button></div>
     </form>
   </dialog>

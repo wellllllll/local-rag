@@ -3,12 +3,20 @@ const chat = $('chat');
 const scope = $('scope');
 const question = $('question');
 const dialog = $('delete-dialog');
+const sessionDialog = $('session-dialog');
 let documents = [];
-let history = [];
+let sessions = [];
+let messages = [];           // 当前会话的消息：{role, content, sources}
+let currentSessionId = null; // null 表示尚未落库的新对话
+let view = 'chat';           // 'chat' | 'library'
 let asking = false;
 let uploading = false;
 let deleting = false;
+let loadingSession = false;
 let selectedForDeletion = null;
+let sessionPendingDeletion = null;
+
+const GROUP_LABELS = [['today', '今天'], ['yesterday', '昨天'], ['week', '最近 7 天'], ['older', '更早']];
 
 function element(tag, className, content) {
   const node = document.createElement(tag);
@@ -27,19 +35,91 @@ async function api(path, options) {
   return data;
 }
 
+const pad = (value) => String(value).padStart(2, '0');
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatDate(seconds) {
+  const date = new Date(seconds * 1000);
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/* ------------------------------ 视图切换 ------------------------------ */
+
+function syncUrl() {
+  const url = new URL(location.href);
+  if (view === 'library') url.searchParams.set('view', 'library');
+  else url.searchParams.delete('view');
+  if (currentSessionId) url.searchParams.set('session', currentSessionId);
+  else url.searchParams.delete('session');
+  history.replaceState(null, '', url);
+}
+
+function setView(next) {
+  view = next === 'library' ? 'library' : 'chat';
+  $('view-chat').hidden = view !== 'chat';
+  $('view-library').hidden = view !== 'library';
+  for (const item of document.querySelectorAll('.nav-item')) {
+    if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  $('sidebar').classList.remove('open');
+  $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+  syncUrl();
+  if (view === 'chat') {
+    chat.scrollTop = chat.scrollHeight;
+    question.focus();
+  }
+}
+
+/* ------------------------------ 资料库 ------------------------------ */
+
 function renderFiles() {
   const term = $('filter').value.trim().toLowerCase();
   const matches = documents.filter(({filename}) => filename.toLowerCase().includes(term));
-  const list = $('files');
-  list.replaceChildren();
-  if (!matches.length) list.append(element('p', 'empty', term ? '没有匹配的文档' : '资料库暂无文档'));
+  const table = $('files');
+  table.replaceChildren();
+  $('doc-count').textContent = documents.length;
+  if (!matches.length) {
+    table.append(element('p', 'empty', term ? '没有匹配的文档' : '资料库还没有文档，先在上面上传一份吧'));
+    return;
+  }
+  const head = element('div', 'doc-head');
+  head.setAttribute('role', 'row');
+  for (const label of ['文档', '片段', '大小', '上传时间', '']) {
+    const cell = element('div', 'doc-cell', label);
+    cell.setAttribute('role', 'columnheader');
+    head.append(cell);
+  }
+  table.append(head);
+
   for (const doc of matches) {
-    const row = element('div', 'file-row');
+    const row = element('div', 'doc-row');
+    row.setAttribute('role', 'row');
     const type = doc.filename.split('.').pop().toUpperCase().slice(0, 4);
+    const main = element('div', 'doc-main');
+    main.setAttribute('role', 'cell');
     const info = element('div', 'file-info');
     const name = element('div', 'file-name', doc.filename);
     name.title = doc.filename;
-    info.append(name, element('div', 'file-meta', `${doc.chunks} 个片段`));
+    const meta = [`${doc.chunks} 个片段`];
+    if (Number.isFinite(doc.size)) meta.push(formatBytes(doc.size));
+    if (doc.uploaded_at) meta.push(`上传于 ${formatDate(doc.uploaded_at)}`);
+    info.append(name, element('div', 'file-meta', meta.join(' · ')));
+    main.append(element('span', 'file-type', type), info);
+
+    const actions = element('div', 'doc-actions');
+    actions.setAttribute('role', 'cell');
+    const ask = element('button', 'ask-file', '仅检索此文档');
+    ask.type = 'button';
+    ask.disabled = asking || deleting;
+    ask.setAttribute('aria-label', `仅检索 ${doc.filename}`);
+    ask.onclick = () => askWithFile(doc.file_id);
     const remove = element('button', 'remove', '删除');
     remove.type = 'button';
     remove.disabled = deleting;
@@ -50,8 +130,19 @@ function renderFiles() {
       dialog.returnValue = '';
       dialog.showModal();
     };
-    row.append(element('span', 'file-type', type), info, remove);
-    list.append(row);
+    actions.append(ask, remove);
+
+    const cells = [
+      `${doc.chunks}`,
+      Number.isFinite(doc.size) ? formatBytes(doc.size) : '—',
+      doc.uploaded_at ? formatDate(doc.uploaded_at) : '—'
+    ];
+    row.append(main, ...cells.map(text => {
+      const cell = element('div', 'doc-cell', text);
+      cell.setAttribute('role', 'cell');
+      return cell;
+    }), actions);
+    table.append(row);
   }
 }
 
@@ -62,13 +153,24 @@ function showFileStatus(message, error = false) {
   status.hidden = !message;
 }
 
+function updateScopeChip() {
+  const chip = $('scope-chip');
+  const doc = documents.find(item => item.file_id === scope.value);
+  chip.hidden = !doc;
+  if (doc) {
+    chip.textContent = `仅检索：${doc.filename}`;
+    chip.title = doc.filename;
+  }
+}
+
 async function refresh() {
   try {
     const [health, files] = await Promise.all([api('/api/health'), api('/api/documents')]);
     const currentScope = scope.value;
     documents = files;
     $('file-count').textContent = files.length;
-    $('chunk-count').textContent = `${health.chunks} 个片段`;
+    $('doc-total').textContent = files.length;
+    $('chunk-count').textContent = health.chunks;
     $('status').textContent = health.llm_ready ? '模型已配置' : '模型未配置';
     $('status-dot').dataset.state = health.llm_ready ? 'ready' : 'warning';
     $('system-info').replaceChildren(
@@ -77,7 +179,7 @@ async function refresh() {
     );
     scope.replaceChildren(new Option('全部文档', ''), ...files.map(doc => new Option(doc.filename, doc.file_id)));
     scope.value = files.some(doc => doc.file_id === currentScope) ? currentScope : '';
-    if (scope.value !== currentScope) history = [];
+    updateScopeChip();
     renderFiles();
     return true;
   } catch {
@@ -124,6 +226,9 @@ drop.ondrop = (event) => {
   drop.classList.remove('over');
   upload([...event.dataTransfer.files]);
 };
+// 避免把文件拖到页面其他位置时浏览器直接打开文件。
+window.addEventListener('dragover', (event) => event.preventDefault());
+window.addEventListener('drop', (event) => event.preventDefault());
 
 async function upload(files) {
   if (uploading || !files.length) return;
@@ -155,6 +260,20 @@ async function upload(files) {
   }
 }
 
+function askWithFile(fileId) {
+  if (asking || loadingSession) return;
+  if (messages.length) {
+    startNewSession('已切换为仅检索该文档，已开启新对话；之前的问答保存在左侧历史会话中。');
+  } else {
+    setView('chat');
+  }
+  scope.value = fileId;
+  updateScopeChip();
+  question.focus();
+}
+
+/* ------------------------------ 对话区 ------------------------------ */
+
 function addMessage(role, text) {
   const message = element('article', `message ${role}`);
   const bubble = element('div', 'bubble', text);
@@ -181,38 +300,289 @@ function showSources(message, sources) {
   message.append(list);
 }
 
+function clearNotices() {
+  chat.querySelectorAll('.chat-notice').forEach(node => node.remove());
+}
+
+function showNotice(text) {
+  clearNotices();
+  chat.append(element('p', 'chat-notice', text));
+}
+
+function renderConversation() {
+  chat.querySelectorAll('.message, .chat-notice').forEach(node => node.remove());
+  $('welcome').hidden = messages.length > 0;
+  for (const item of messages) {
+    const {message} = addMessage(item.role, item.content);
+    showSources(message, item.sources);
+  }
+}
+
+function updateHeading(title) {
+  $('chat-title').textContent = title || '知识问答';
+}
+
+function applyScope(fileId) {
+  scope.value = documents.some(doc => doc.file_id === fileId) ? fileId : '';
+  updateScopeChip();
+}
+
+function setBusy(busy) {
+  $('send').disabled = busy;
+  $('new-chat').disabled = busy;
+  scope.disabled = busy;
+}
+
+/* ------------------------------ 历史会话 ------------------------------ */
+
+function formatTime(seconds) {
+  const date = new Date(seconds * 1000);
+  const now = new Date();
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (sameDay(date, now)) return `今天 ${clock}`;
+  if (sameDay(date, yesterday)) return `昨天 ${clock}`;
+  if (now - date < 7 * 86400000) return `周${'日一二三四五六'[date.getDay()]} ${clock}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function groupSessions(list) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+  const day = 86400;
+  const groups = {today: [], yesterday: [], week: [], older: []};
+  for (const session of list) {
+    const updated = session.updated_at || 0;
+    if (updated >= today) groups.today.push(session);
+    else if (updated >= today - day) groups.yesterday.push(session);
+    else if (updated >= today - 7 * day) groups.week.push(session);
+    else groups.older.push(session);
+  }
+  return groups;
+}
+
+function sessionRow(session) {
+  const row = element('div', 'session-row');
+  row.setAttribute('role', 'listitem');
+  if (session.id === currentSessionId) row.classList.add('active');
+  const open = element('button', 'session-open');
+  open.type = 'button';
+  open.disabled = asking || loadingSession;
+  if (session.id === currentSessionId) open.setAttribute('aria-current', 'true');
+  const title = element('span', 'session-title', session.title || '新对话');
+  title.title = session.title || '新对话';
+  const rounds = Math.max(1, Math.round((session.message_count || 0) / 2));
+  open.append(title, element('span', 'session-meta', `${rounds} 轮问答 · ${formatTime(session.updated_at)}`));
+  open.onclick = () => openSession(session.id);
+
+  const actions = element('div', 'session-actions');
+  const rename = element('button', 'session-action', '✎');
+  rename.type = 'button';
+  rename.title = '重命名';
+  rename.disabled = asking || loadingSession;
+  rename.setAttribute('aria-label', `重命名 ${session.title}`);
+  rename.onclick = () => beginRename(row, session);
+  const remove = element('button', 'session-action', '✕');
+  remove.type = 'button';
+  remove.title = '删除';
+  remove.disabled = asking || loadingSession;
+  remove.setAttribute('aria-label', `删除 ${session.title}`);
+  remove.onclick = () => {
+    sessionPendingDeletion = session;
+    $('session-delete-name').textContent = session.title;
+    sessionDialog.returnValue = '';
+    sessionDialog.showModal();
+  };
+  actions.append(rename, remove);
+  row.append(open, actions);
+  return row;
+}
+
+function renderSessions() {
+  const term = $('session-filter').value.trim().toLowerCase();
+  const matches = sessions.filter(session =>
+    `${session.title} ${session.preview || ''}`.toLowerCase().includes(term));
+  const list = $('sessions');
+  list.replaceChildren();
+  $('session-count').textContent = sessions.length;
+  if (!matches.length) {
+    list.append(element('p', 'empty', term ? '没有匹配的会话' : '还没有历史会话，提问后会自动保存'));
+    return;
+  }
+  const groups = groupSessions(matches);
+  for (const [key, label] of GROUP_LABELS) {
+    if (!groups[key].length) continue;
+    list.append(element('p', 'group-label', label));
+    for (const session of groups[key]) list.append(sessionRow(session));
+  }
+}
+
+function upsertSession(session) {
+  sessions = [session, ...sessions.filter(item => item.id !== session.id)]
+    .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+}
+
+async function refreshSessions() {
+  try {
+    sessions = await api('/api/sessions');
+    if (currentSessionId && !sessions.some(session => session.id === currentSessionId)) {
+      // 当前会话在别处被删除，回到新对话。
+      startNewSession();
+      return;
+    }
+  } catch {
+    // 读取失败时保留现有列表，不影响提问。
+  }
+  renderSessions();
+}
+
+function beginRename(row, session) {
+  if (asking || loadingSession) return;
+  const input = element('input', 'session-rename');
+  input.type = 'text';
+  input.value = session.title || '';
+  input.maxLength = 60;
+  input.setAttribute('aria-label', '会话标题');
+  let finished = false;
+  const finish = async (commit) => {
+    if (finished) return;
+    finished = true;
+    const value = input.value.trim();
+    if (!commit || !value || value === session.title) {
+      renderSessions();
+      return;
+    }
+    try {
+      const updated = await api('/api/sessions/' + encodeURIComponent(session.id), {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({title: value})
+      });
+      sessions = sessions.map(item => item.id === session.id ? {...item, title: updated.title} : item);
+      if (currentSessionId === session.id) updateHeading(updated.title);
+    } catch (error) {
+      showNotice(`重命名失败：${error.message}`);
+    }
+    renderSessions();
+  };
+  input.onkeydown = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finish(false);
+    }
+  };
+  input.onblur = () => finish(true);
+  row.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+
+async function openSession(sessionId) {
+  if (asking || loadingSession) return;
+  if (sessionId === currentSessionId) {
+    setView('chat');
+    return;
+  }
+  loadingSession = true;
+  renderSessions();
+  try {
+    const detail = await api('/api/sessions/' + encodeURIComponent(sessionId));
+    currentSessionId = detail.id;
+    messages = (detail.messages || []).map(item => ({
+      role: item.role,
+      content: item.content,
+      sources: item.sources || []
+    }));
+    renderConversation();
+    applyScope(detail.file_id);
+    updateHeading(detail.title);
+    setView('chat');
+  } catch (error) {
+    setView('chat');
+    showNotice(`无法打开该会话：${error.message}`);
+  } finally {
+    loadingSession = false;
+    renderSessions();
+  }
+}
+
+function startNewSession(notice) {
+  currentSessionId = null;
+  messages = [];
+  renderConversation();
+  if (notice) showNotice(notice);
+  updateHeading();
+  setView('chat');
+  renderSessions();
+}
+
+sessionDialog.onclose = async () => {
+  const session = sessionPendingDeletion;
+  sessionPendingDeletion = null;
+  if (sessionDialog.returnValue !== 'delete' || !session) return;
+  try {
+    await api('/api/sessions/' + encodeURIComponent(session.id), {method: 'DELETE'});
+    sessions = sessions.filter(item => item.id !== session.id);
+    if (currentSessionId === session.id) startNewSession();
+    else renderSessions();
+  } catch (error) {
+    showNotice(`删除会话失败：${error.message}`);
+  }
+};
+
+/* ------------------------------ 提问 ------------------------------ */
+
 $('composer').onsubmit = async (event) => {
   event.preventDefault();
   const text = question.value.trim();
-  if (asking || !text) return;
+  if (asking || loadingSession || !text) return;
   asking = true;
+  setBusy(true);
   question.value = '';
-  $('send').disabled = true;
-  $('reset').disabled = true;
-  scope.disabled = true;
+  autosize();
   const fileId = scope.value;
+  const history = messages.slice(-6).map(({role, content}) => ({role, content}));
+  clearNotices();
   addMessage('user', text);
   const {message, bubble} = addMessage('assistant', '正在检索并生成回答…');
   try {
     const result = await api('/api/query', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({question: text, history, file_id: fileId || null})
+      body: JSON.stringify({
+        question: text,
+        history,
+        file_id: fileId || null,
+        session_id: currentSessionId
+      })
     });
     bubble.textContent = result.answer;
     showSources(message, result.sources);
-    if (scope.value === fileId) {
-      history = [...history, {role: 'user', content: text}, {role: 'assistant', content: result.answer}].slice(-6);
+    messages = [
+      ...messages,
+      {role: 'user', content: text, sources: []},
+      {role: 'assistant', content: result.answer, sources: result.sources || []}
+    ];
+    if (result.session) {
+      currentSessionId = result.session.id;
+      upsertSession(result.session);
+      updateHeading(result.session.title);
+      syncUrl();
     }
   } catch (error) {
     bubble.textContent = error.message;
     bubble.classList.add('error');
     if (!question.value) question.value = text;
+    autosize();
   } finally {
     asking = false;
-    $('send').disabled = false;
-    $('reset').disabled = false;
-    scope.disabled = false;
+    setBusy(false);
+    renderSessions();
+    renderFiles();
     message.scrollIntoView({block: 'nearest'});
   }
 };
@@ -223,20 +593,53 @@ question.onkeydown = (event) => {
     $('composer').requestSubmit();
   }
 };
-$('reset').onclick = () => {
-  history = [];
-  chat.querySelectorAll('.message').forEach(message => message.remove());
-  $('welcome').hidden = false;
-  $('reset').disabled = true;
-  question.value = '';
-  question.focus();
+
+/* 输入框随内容自动增高（上限由 CSS 的 max-height 控制，超出后内部滚动）。
+   不使用手动拖拽手柄，避免右下角的拖拽角与「发送」按钮挤在一起。 */
+function autosize() {
+  question.style.height = 'auto';
+  question.style.height = `${question.scrollHeight}px`;
+}
+question.addEventListener('input', autosize);
+
+$('new-chat').onclick = () => {
+  if (!asking && !loadingSession) startNewSession();
 };
-scope.onchange = () => { history = []; };
+
+$('sidebar-toggle').onclick = () => {
+  const open = $('sidebar').classList.toggle('open');
+  $('sidebar-toggle').setAttribute('aria-expanded', String(open));
+};
+
+document.querySelectorAll('.nav-item').forEach(item => {
+  item.onclick = () => setView(item.dataset.view);
+});
+
+scope.onchange = () => {
+  updateScopeChip();
+  // 检索范围变化后上下文不再适用：开启新对话，旧记录保留在历史会话中。
+  if (messages.length) {
+    startNewSession('已切换检索范围，已开启新对话；之前的问答保存在左侧历史会话中。');
+  }
+};
+
 $('filter').oninput = renderFiles;
+$('session-filter').oninput = renderSessions;
 document.querySelectorAll('.suggestions button').forEach(button => {
   button.onclick = () => {
     question.value = button.textContent;
+    autosize();
     question.focus();
   };
 });
-refresh();
+
+autosize();
+
+(async function init() {
+  const params = new URLSearchParams(location.search);
+  await refresh();
+  await refreshSessions();
+  if (params.get('view') === 'library') setView('library');
+  const wanted = params.get('session');
+  if (wanted && sessions.some(session => session.id === wanted)) await openSession(wanted);
+})();

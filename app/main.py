@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .config import UPLOAD_DIR, load_settings
 from .graph import build_chat_model, build_graph
 from .ingest import MAX_UPLOAD_BYTES, ingest_path, safe_filename, save_upload
+from .sessions import SessionStore
 from .vectorstore import KnowledgeBase
 
 logging.basicConfig(
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     kb = KnowledgeBase(settings)
     app.state.settings = settings
     app.state.kb = kb
+    app.state.sessions = SessionStore()
     app.state.llm = build_chat_model(settings) if settings.llm_ready else None
     app.state.graph = build_graph(kb, app.state.llm, settings) if app.state.llm else None
     yield
@@ -49,6 +51,24 @@ class QueryRequest(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list)
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     file_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    session_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+class SessionCreate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=60)
+
+
+class SessionRename(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+
+
+def _sessions() -> SessionStore:
+    return app.state.sessions
+
+
+def _check_session_id(session_id: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{32}", session_id):
+        raise HTTPException(status_code=404, detail="会话不存在")
 
 
 @app.get("/")
@@ -70,12 +90,24 @@ def health() -> dict[str, Any]:
         "collection": kb.collection_name,
         "chunks": kb.count(),
         "files": len(kb.list_files()),
+        "sessions": len(app.state.sessions.list_sessions()),
     }
 
 
 @app.get("/api/documents")
 def documents() -> list[dict[str, Any]]:
-    return app.state.kb.list_files()
+    """已入库文件列表，附带上传文件的大小与上传时间（取自 uploads 目录）。"""
+    files = app.state.kb.list_files()
+    for item in files:
+        try:
+            for path in UPLOAD_DIR.glob(f"{item['file_id']}.*"):
+                stat = path.stat()
+                item["size"] = stat.st_size
+                item["uploaded_at"] = stat.st_mtime
+                break
+        except OSError:
+            logger.warning("读取上传文件信息失败：%s", item.get("file_id"))
+    return files
 
 
 @app.post("/api/upload")
@@ -122,6 +154,43 @@ def delete_document(file_id: str) -> dict[str, Any]:
     return {"file_id": file_id, "removed_chunks": removed}
 
 
+@app.get("/api/sessions")
+def list_sessions() -> list[dict[str, Any]]:
+    """历史会话列表，按最近更新时间倒序。"""
+    return _sessions().list_sessions()
+
+
+@app.post("/api/sessions", status_code=201)
+def create_session(payload: SessionCreate) -> dict[str, Any]:
+    return _sessions().create_session(payload.title or "")
+
+
+@app.get("/api/sessions/{session_id}")
+def get_session(session_id: str) -> dict[str, Any]:
+    _check_session_id(session_id)
+    session = _sessions().get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return session
+
+
+@app.patch("/api/sessions/{session_id}")
+def rename_session(session_id: str, payload: SessionRename) -> dict[str, Any]:
+    _check_session_id(session_id)
+    session = _sessions().rename_session(session_id, payload.title)
+    if session is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return session
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_session(session_id: str) -> dict[str, Any]:
+    _check_session_id(session_id)
+    if not _sessions().delete_session(session_id):
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return {"id": session_id, "deleted": True}
+
+
 @app.post("/api/query")
 def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     question = req.question.strip()
@@ -148,9 +217,20 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("request_id=%s 问答失败", request_id)
         raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
+    answer = result.get("answer", "")
+    sources = result.get("sources", [])
+    session: Optional[dict[str, Any]] = None
+    try:
+        session = _sessions().record_exchange(
+            req.session_id, question, answer, sources, req.file_id
+        )
+    except Exception:
+        # 落库失败不影响本次回答，只记日志。
+        logger.exception("request_id=%s 会话保存失败", request_id)
     logger.info("request_id=%s stage=query status=complete", request_id)
     return {
-        "answer": result.get("answer", ""),
-        "sources": result.get("sources", []),
+        "answer": answer,
+        "sources": sources,
         "used_query": result.get("rewritten_question") or question,
+        "session": session,
     }
