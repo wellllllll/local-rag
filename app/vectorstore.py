@@ -62,7 +62,10 @@ class KnowledgeBase:
             results = [item for item in results if 1 / (1 + float(item[1])) >= threshold]
         return results
 
-    def hybrid_search(self, query: str, k: int, file_id: str | None = None) -> list[tuple[Document, float]]:
+    def hybrid_search(
+        self, query: str, k: int, file_id: str | None = None, *,
+        request_id: str | None = None, attempt: int = 1,
+    ) -> list[tuple[Document, float]]:
         with self._index_lock:
             if self._bm25 is None:
                 data = self.store.get(include=["documents", "metadatas"])
@@ -75,17 +78,35 @@ class KnowledgeBase:
             index = self._bm25
             vector_hits = self.search(query, k=k, file_id=file_id)
 
-        keyword_hits = index.search(query, k=k, file_id=file_id)
+        keyword_hits = index.search_with_scores(query, k=k, file_id=file_id)
         # RRF 合并两路排名，避免直接比较向量距离和 BM25 分数。
         documents: dict[str, Document] = {}
         scores: dict[str, float] = defaultdict(float)
-        for hits in ([doc for doc, _ in vector_hits], keyword_hits):
-            for rank, doc in enumerate(hits, 1):
+        for hits in (vector_hits, keyword_hits):
+            for rank, (doc, _) in enumerate(hits, 1):
                 documents[doc.id] = doc
                 scores[doc.id] += 1 / (60 + rank)
 
         ranked = sorted(scores, key=scores.__getitem__, reverse=True)
-        return [(documents[doc_id], scores[doc_id]) for doc_id in ranked]
+        fused_hits = [(documents[doc_id], scores[doc_id]) for doc_id in ranked]
+        if request_id is not None:
+            for route, hits in (
+                ("vector_distance", vector_hits), ("bm25", keyword_hits), ("rrf", fused_hits)
+            ):
+                logger.info(
+                    "request_id=%s attempt=%d stage=recall route=%s candidates=%r",
+                    request_id, attempt, route,
+                    [
+                        {
+                            "rank": rank, "chunk_id": doc.id,
+                            "filename": doc.metadata.get("filename"),
+                            "file_id": doc.metadata.get("file_id"),
+                            "chunk": doc.metadata.get("chunk"), "score": round(float(score), 6),
+                        }
+                        for rank, (doc, score) in enumerate(hits, 1)
+                    ],
+                )
+        return fused_hits
 
     def count(self) -> int:
         return int(self.store._collection.count())

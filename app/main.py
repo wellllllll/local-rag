@@ -6,8 +6,9 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -122,7 +123,7 @@ def delete_document(file_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/query")
-def query(req: QueryRequest) -> dict[str, Any]:
+def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=422, detail="请输入问题")
@@ -131,7 +132,11 @@ def query(req: QueryRequest) -> dict[str, Any]:
             status_code=503,
             detail="请在 .env 中配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY 后重启服务",
         )
+    request_id = uuid4().hex
+    response.headers["X-Request-ID"] = request_id
+    logger.info("request_id=%s stage=query status=start", request_id)
     state: dict[str, Any] = {
+        "request_id": request_id,
         "question": question,
         "history": req.history[-6:],
         "rewrite_count": 0,
@@ -141,8 +146,9 @@ def query(req: QueryRequest) -> dict[str, Any]:
     try:
         result = app.state.graph.invoke(state)
     except Exception as exc:
-        logger.exception("问答失败")
+        logger.exception("request_id=%s 问答失败", request_id)
         raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
+    logger.info("request_id=%s stage=query status=complete", request_id)
     return {
         "answer": result.get("answer", ""),
         "sources": result.get("sources", []),

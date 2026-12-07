@@ -49,6 +49,11 @@ class BM25Index:
         }
 
     def search(self, query: str, k: int, file_id: str | None = None) -> list[Document]:
+        return [doc for doc, _ in self.search_with_scores(query, k, file_id)]
+
+    def search_with_scores(
+        self, query: str, k: int, file_id: str | None = None
+    ) -> list[tuple[Document, float]]:
         scores: dict[str, float] = defaultdict(float)
         for term in dict.fromkeys(_tokens(query)):
             postings = self._postings.get(term, ())
@@ -61,4 +66,4 @@ class BM25Index:
                 scores[doc_id] += idf * frequency * (self._k1 + 1) / (frequency + self._norm[doc_id])
 
         ranked = nsmallest(k, scores, key=lambda doc_id: (-scores[doc_id], doc_id))
-        return [self.documents[doc_id] for doc_id in ranked]
+        return [(self.documents[doc_id], scores[doc_id]) for doc_id in ranked]
