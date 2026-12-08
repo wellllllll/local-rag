@@ -7,6 +7,7 @@
   <title>私有知识库</title>
   <link rel="stylesheet" href="/static/workspace.css">
   <script src="/static/workspace.js" defer></script>
+  <script src="/static/drafts.js" defer></script>
 </head>
 <body>
   <div class="app">
@@ -24,6 +25,10 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h4.5A1.5 1.5 0 0 1 10 5v11.5a1.5 1.5 0 0 0-1.5-1.5H4V3.5Zm12 0h-4.5A1.5 1.5 0 0 0 10 5v11.5a1.5 1.5 0 0 1 1.5-1.5H16V3.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           <span>资料库</span>
           <span class="count" id="file-count">—</span>
+        </button>
+        <button class="nav-item" type="button" data-view="draft">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h7l3 3v12H5zM12 2.5v4h3M7.5 10h5m-5 3h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span>生成文档</span>
         </button>
       </nav>
       <button class="new-chat" id="new-chat" type="button">＋ 新对话</button>
@@ -111,6 +116,42 @@
             </div>
             <div class="doc-table" id="files" role="table" aria-label="已入库文档"></div>
           </div>
+        </div>
+      </section>
+      <section class="view view-draft" id="view-draft" aria-labelledby="draft-title" hidden>
+        <header class="page-heading">
+          <div>
+            <h2 id="draft-title">生成文档</h2>
+            <p>从知识库编写带有来源引用的操作指南</p>
+          </div>
+        </header>
+        <div class="library-body draft-body">
+          <form id="draft-form" class="draft-card">
+            <fieldset id="draft-fields">
+              <label for="draft-topic">文档主题</label>
+              <input id="draft-topic" required maxlength="160" placeholder="例如，新员工系统开通指南">
+              <label for="draft-scope">资料范围</label>
+              <select id="draft-scope"><option value="">全部文档</option></select>
+              <label for="draft-requirements">写作要求（可选）</label>
+              <textarea id="draft-requirements" rows="2" maxlength="1000" placeholder="例如，面向新员工，说明申请条件和验证步骤"></textarea>
+              <div class="draft-actions"><button class="secondary" type="submit">生成大纲</button></div>
+              <label for="draft-outline">文档大纲</label>
+              <p class="draft-hint" id="draft-outline-hint">确认或手动填写大纲。每行一个标题，最多 8 章。</p>
+              <textarea id="draft-outline" rows="5" aria-describedby="draft-outline-hint"></textarea>
+              <div class="draft-actions"><button id="draft-generate" class="send" type="button">生成草稿</button></div>
+            </fieldset>
+            <p id="draft-status" class="draft-hint" role="status"></p>
+          </form>
+          <section id="draft-result" class="draft-card" aria-labelledby="draft-result-title" hidden>
+            <div class="draft-actions">
+              <h3 id="draft-result-title">草稿预览</h3>
+              <button id="draft-edit" class="secondary" type="button" aria-controls="draft-markdown" aria-expanded="false">编辑 Markdown</button>
+              <button id="draft-download" class="send" type="button">下载 Markdown</button>
+            </div>
+            <textarea id="draft-markdown" rows="12" aria-label="编辑 Markdown 草稿" hidden></textarea>
+            <article id="draft-preview" class="draft-preview" aria-label="草稿预览"></article>
+            <div id="draft-sources" class="sources" aria-label="参考来源"></div>
+          </section>
         </div>
       </section>
     </main>

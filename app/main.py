@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .config import QUARANTINE_DIR, UPLOAD_DIR, load_settings
+from .drafts import OutlineRequest, SectionRequest, plan_outline, write_section
 from .graph import build_chat_model, build_graph
 from .ingest import MAX_UPLOAD_BYTES, ingest_path_with_report, safe_filename, save_upload
 from .sessions import SessionStore
@@ -216,6 +217,38 @@ def delete_session(session_id: str) -> dict[str, Any]:
     if not _sessions().delete_session(session_id):
         raise HTTPException(status_code=404, detail="会话不存在")
     return {"id": session_id, "deleted": True}
+
+
+def _check_draft_scope(file_id: str | None) -> None:
+    if app.state.llm is None:
+        raise HTTPException(status_code=503, detail="请先配置知识库的语言模型")
+    kb = app.state.kb
+    if file_id and not kb.has_file(file_id):
+        raise HTTPException(status_code=404, detail="所选资料已移除，请重新选择检索范围")
+    if not kb.count():
+        raise HTTPException(status_code=422, detail="资料库为空，请先上传并索引相关资料")
+
+
+@app.post("/api/drafts/outline")
+def draft_outline(req: OutlineRequest) -> dict[str, list[str]]:
+    _check_draft_scope(req.file_id)
+    try:
+        return {"sections": plan_outline(app.state.kb, app.state.llm, req)}
+    except Exception as exc:
+        logger.error("大纲生成失败：%s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="大纲生成失败，请重试或手动填写大纲") from exc
+
+
+@app.post("/api/drafts/section")
+def draft_section(req: SectionRequest) -> dict[str, Any]:
+    if req.section_index >= len(req.sections):
+        raise HTTPException(status_code=422, detail="章节序号超出大纲范围")
+    _check_draft_scope(req.file_id)
+    try:
+        return write_section(app.state.kb, app.state.llm, req)
+    except Exception as exc:
+        logger.error("第 %d 章生成失败：%s", req.section_index + 1, type(exc).__name__)
+        raise HTTPException(status_code=502, detail="本章生成失败，请重试") from exc
 
 
 @app.post("/api/query")

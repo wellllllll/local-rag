@@ -171,3 +171,27 @@ dialog p { margin: 9px 0; overflow-wrap: anywhere; }
   .file-meta { display: block; }
   .page-heading { flex-direction: column; align-items: flex-start; }
 }
+
+/* ------------------------------ 文档生成 ------------------------------ */
+.view-draft { overflow: auto; }
+.draft-body { max-width: 880px; display: grid; gap: 18px; }
+.draft-card { min-width: 0; padding: clamp(15px, 3vw, 24px); border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.draft-card fieldset { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.draft-card label { margin-top: 5px; font-weight: 600; }
+.draft-card :is(input, select, textarea) { width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fafbf7; }
+.draft-card textarea { max-height: none; resize: vertical; }
+.draft-card textarea:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.draft-actions h3 { margin-right: auto; }
+.draft-hint { color: var(--muted); font-size: 13px; }
+.draft-hint.error { color: var(--danger); }
+#draft-status:not(:empty) { margin-top: 12px; }
+#draft-markdown { margin-top: 14px; font-family: ui-monospace, monospace; }
+.draft-preview { margin-top: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.draft-preview > * { margin: 12px 0; }
+.draft-preview h1 { font-size: 1.65em; }
+.draft-preview h2 { font-size: 1.25em; }
+.draft-preview blockquote { padding: 6px 12px; border-left: 3px solid #b7cbb8; background: var(--wash); }
+.draft-preview pre { overflow: auto; padding: 10px; background: var(--wash); }
+.draft-citation { padding: 0 3px; border: 0; border-radius: 3px; background: var(--wash); color: var(--green); }
+#draft-sources h4 { margin: 10px 0 5px; }

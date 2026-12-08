@@ -35,7 +35,7 @@ docker compose up -d --build
 
 打开 `http://服务器IP:8000`。
 
-页面采用主流 Agent 的布局：左侧是导航与历史会话，右侧是主内容区，通过左上角导航在「问答」和「资料库」两个页面之间切换（地址栏 `?view=library` 可直达）。
+左侧是导航与历史会话，右侧是主内容区。通过导航可打开「问答」「资料库」和「生成文档」，地址栏参数 `?view=library` 和 `?view=draft` 分别直达资料库和文档生成页。
 
 **问答页**
 
@@ -49,6 +49,12 @@ docker compose up -d --build
 - 批量选择或拖入文档上传，按文件名搜索已入库文档；每行显示片段数、文件大小和上传时间。
 - 「仅检索此文档」会跳回问答页并把检索范围限定到该文件；「删除」会移除文件及其索引。
 - 最多保留 200 个会话、每个会话 200 条消息，超出后自动淘汰最久未更新的记录。
+
+**生成文档页**
+
+- 输入主题，选择全部资料或指定文件。可以先生成操作指南大纲再调整，也可以直接手动填写大纲。
+- 确认大纲后逐章检索和生成。点击正文中的引用可查看对应资料片段，缺少证据的章节会标为「待确认」。
+- 支持在线编辑 Markdown 和下载带参考来源的 `.md` 文件。草稿保存在当前页面，刷新前请先下载。
 
 ## 模型配置
 
@@ -83,6 +89,8 @@ docker compose up -d --build
 | PATCH | `/api/sessions/{session_id}` | 重命名会话，`{"title":"..."}` |
 | DELETE | `/api/sessions/{session_id}` | 删除会话及其消息 |
 | POST | `/api/query` | `{"question":"...", "history":[], "top_k":4}`，可传入 `file_id` 将检索限定为指定文档；可传 `session_id` 把本轮问答写入指定会话，不传或会话已不存在时自动新建，并在响应 `session` 字段返回会话信息 |
+| POST | `/api/drafts/outline` | 传入 `topic`，可选 `requirements` 和 `file_id`，返回 `sections` 章节标题列表 |
+| POST | `/api/drafts/section` | 在大纲请求字段的基础上传入确认后的 `sections` 和从 0 开始的 `section_index`，返回本章 `markdown` 和 `sources` |
 
 查询并用 Chroma 向量检索和 BM25 关键词检索。两路候选按倒数排名融合（RRF）合并去重，再由问答模型按相关性重排。`sources` 按最终顺序返回，最多 `top_k` 条。每条来源的 `score` 为召回阶段的 RRF 分数。
 

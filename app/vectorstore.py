@@ -229,6 +229,9 @@ class KnowledgeBase:
     def count(self) -> int:
         return int(self.store._collection.count())
 
+    def has_file(self, file_id: str) -> bool:
+        return bool(self.store.get(where={"file_id": file_id}, limit=1, include=[])["ids"])
+
     def list_files(self) -> list[dict[str, Any]]:
         data = self.store.get(include=["metadatas"])
         files: dict[str, dict[str, Any]] = {}

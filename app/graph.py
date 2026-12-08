@@ -40,7 +40,7 @@ def _format_history(history: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def _call_llm(llm: ChatOpenAI, system: str, user: str) -> str:
+def call_llm(llm: ChatOpenAI, system: str, user: str) -> str:
     resp = llm.invoke([SystemMessage(content=system), HumanMessage(content=user)])
     content = resp.content
     if isinstance(content, list):
@@ -68,7 +68,7 @@ def build_graph(kb: KnowledgeBase, llm: ChatOpenAI, settings: Settings):
         started = perf_counter()
         try:
             model = llm if stage == "generate" else retrieval_llm
-            return _call_llm(model, system, user)
+            return call_llm(model, system, user)
         finally:
             logger.info(
                 "request_id=%s attempt=%d stage=%s duration_ms=%.0f",

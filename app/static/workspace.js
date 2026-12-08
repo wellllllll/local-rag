@@ -8,7 +8,7 @@ let documents = [];
 let sessions = [];
 let messages = [];           // 当前会话的消息：{role, content, sources}
 let currentSessionId = null; // null 表示尚未落库的新对话
-let view = 'chat';           // 'chat' | 'library'
+let view = 'chat';
 let asking = false;
 let uploading = false;
 let deleting = false;
@@ -53,7 +53,7 @@ function formatDate(seconds) {
 
 function syncUrl() {
   const url = new URL(location.href);
-  if (view === 'library') url.searchParams.set('view', 'library');
+  if (view !== 'chat') url.searchParams.set('view', view);
   else url.searchParams.delete('view');
   if (currentSessionId) url.searchParams.set('session', currentSessionId);
   else url.searchParams.delete('session');
@@ -61,9 +61,9 @@ function syncUrl() {
 }
 
 function setView(next) {
-  view = next === 'library' ? 'library' : 'chat';
-  $('view-chat').hidden = view !== 'chat';
-  $('view-library').hidden = view !== 'library';
+  const views = ['chat', 'library', 'draft'];
+  view = views.includes(next) ? next : 'chat';
+  for (const name of views) $('view-' + name).hidden = view !== name;
   for (const item of document.querySelectorAll('.nav-item')) {
     if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -179,6 +179,13 @@ async function refresh() {
     );
     scope.replaceChildren(new Option('全部文档', ''), ...files.map(doc => new Option(doc.filename, doc.file_id)));
     scope.value = files.some(doc => doc.file_id === currentScope) ? currentScope : '';
+    const draftScope = $('draft-scope');
+    const selected = draftScope.selectedOptions[0];
+    draftScope.replaceChildren(...Array.from(scope.options, option => option.cloneNode(true)));
+    if (selected?.value && !files.some(doc => doc.file_id === selected.value)) {
+      draftScope.add(new Option(`已移除：${selected.textContent.replace(/^已移除：/, '')}`, selected.value));
+    }
+    draftScope.value = selected?.value || '';
     updateScopeChip();
     renderFiles();
     return true;
@@ -284,18 +291,22 @@ function addMessage(role, text) {
   return {message, bubble};
 }
 
+function sourceLabel(source) {
+  const location = Number.isInteger(source.page)
+    ? ` · 第 ${source.page + 1} 页`
+    : Number.isInteger(source.chunk_start) && Number.isInteger(source.chunk_end)
+      ? ` · 片段 ${source.chunk_start + 1}–${source.chunk_end + 1}`
+      : Number.isInteger(source.chunk) ? ` · 片段 ${source.chunk + 1}` : '';
+  return source.filename + location;
+}
+
 function showSources(message, sources) {
   if (!sources?.length) return;
   const list = element('div', 'sources');
   list.append(element('p', '', '参考来源'));
   for (const [index, source] of sources.entries()) {
-    const location = Number.isInteger(source.page)
-      ? ` · 第 ${source.page + 1} 页`
-      : Number.isInteger(source.chunk_start) && Number.isInteger(source.chunk_end)
-        ? ` · 片段 ${source.chunk_start + 1}–${source.chunk_end + 1}`
-      : Number.isInteger(source.chunk) ? ` · 片段 ${source.chunk + 1}` : '';
     const details = element('details', 'source');
-    details.append(element('summary', '', `[${index + 1}] ${source.filename}${location}`));
+    details.append(element('summary', '', `[${index + 1}] ${sourceLabel(source)}`));
     details.append(element('p', '', source.content));
     list.append(details);
   }
@@ -639,9 +650,14 @@ autosize();
 
 (async function init() {
   const params = new URLSearchParams(location.search);
+  const requestedView = params.get('view');
+  setView(requestedView);
   await refresh();
   await refreshSessions();
-  if (params.get('view') === 'library') setView('library');
   const wanted = params.get('session');
-  if (wanted && sessions.some(session => session.id === wanted)) await openSession(wanted);
+  const initialView = view;
+  if (wanted && sessions.some(session => session.id === wanted)) {
+    await openSession(wanted);
+    if (initialView !== 'chat') setView(initialView);
+  }
 })();
