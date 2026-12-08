@@ -22,8 +22,9 @@ if ENV_FILE.is_file():
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 CHROMA_DIR = DATA_DIR / "chroma"
+QUARANTINE_DIR = DATA_DIR / "quarantine"
 
-for _d in (UPLOAD_DIR, CHROMA_DIR):
+for _d in (UPLOAD_DIR, CHROMA_DIR, QUARANTINE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 
@@ -45,6 +46,13 @@ def _get_float(name: str, default: float) -> float:
         return default
 
 
+def _get_bool(name: str, default: bool) -> bool:
+    value = _get(name, "").casefold()
+    if not value:
+        return default
+    return value in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     llm_base_url: str
@@ -61,6 +69,24 @@ class Settings:
     chunk_overlap: int
     request_timeout: float
     app_port: int
+    clean_normalize: bool
+    clean_structure: bool
+    clean_metadata: bool
+    clean_quality_gate: bool
+    clean_min_chars: int
+    clean_max_chunk_factor: float
+    clean_min_info_ratio: float
+    clean_quarantine: bool
+    clean_dedup_exact: bool
+    clean_redact: bool
+    clean_redact_private_ip: bool
+    clean_redact_secrets: bool
+    clean_incremental: bool
+    clean_dedup_near: bool
+    clean_simhash_distance: int
+    clean_jaccard_threshold: float
+    clean_ocr_enabled: bool
+    clean_ocr_lang: str
 
     @property
     def llm_ready(self) -> bool:
@@ -90,4 +116,22 @@ def load_settings() -> Settings:
         chunk_overlap=_get_int("CHUNK_OVERLAP", 80),
         request_timeout=_get_float("REQUEST_TIMEOUT", 60.0),
         app_port=_get_int("APP_PORT", 8000),
+        clean_normalize=_get_bool("CLEAN_NORMALIZE", True),
+        clean_structure=_get_bool("CLEAN_STRUCTURE", True),
+        clean_metadata=_get_bool("CLEAN_METADATA", True),
+        clean_quality_gate=_get_bool("CLEAN_QUALITY_GATE", True),
+        clean_min_chars=_get_int("CLEAN_MIN_CHARS", 40),
+        clean_max_chunk_factor=_get_float("CLEAN_MAX_CHUNK_FACTOR", 1.5),
+        clean_min_info_ratio=_get_float("CLEAN_MIN_INFO_RATIO", 0.35),
+        clean_quarantine=_get_bool("CLEAN_QUARANTINE", True),
+        clean_dedup_exact=_get_bool("CLEAN_DEDUP_EXACT", True),
+        clean_redact=_get_bool("CLEAN_REDACT", False),
+        clean_redact_private_ip=_get_bool("CLEAN_REDACT_PRIVATE_IP", True),
+        clean_redact_secrets=_get_bool("CLEAN_REDACT_SECRETS", True),
+        clean_incremental=_get_bool("CLEAN_INCREMENTAL", True),
+        clean_dedup_near=_get_bool("CLEAN_DEDUP_NEAR", True),
+        clean_simhash_distance=_get_int("CLEAN_SIMHASH_DISTANCE", 3),
+        clean_jaccard_threshold=_get_float("CLEAN_JACCARD_THRESHOLD", 0.90),
+        clean_ocr_enabled=_get_bool("CLEAN_OCR_ENABLED", False),
+        clean_ocr_lang=_get("CLEAN_OCR_LANG", "chi_sim+eng"),
     )

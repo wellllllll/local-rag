@@ -1,0 +1,880 @@
+[
+ {
+  "q": "appmarket 服务是做什么的？主要技术栈有哪些？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "appmarket 业务接口的统一路径前缀是什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/health` 接口的作用是什么？需要鉴权吗？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "成功响应的统一格式是什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "列出至少 5 个合法的 runtimeType 字符串值及其中文名。",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`runtimeType` 传了 `edge-container-image` 会怎样？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "预览校验返回的 `status.reason` 有哪两种？分别代表什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`FieldValueRequired`、`FieldValueTooLong`、`FieldValueNotSupported` 分别表示什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "版本号 `v1.2.3-alpha` 校验会报什么错？为什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "图标文件类型校验接受哪些格式？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "highlights 字段最多几个？单个字符上限多少？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "边缘模式下写操作和读操作的身份有什么不同？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "平台用户 SA 满足什么条件才有边缘写权限？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`EDGE_OPERATION_FORBIDDEN` 与 `EDGE_PERMISSION_CHECK_FAILED` 的区别？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "看到 `processing app package`（202）应该怎么做？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`bucketKey is empty` 和 `fileName is empty` 通常如何解决？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`storageType is error param` 可能与哪些环境变量有关？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`CONTROLLER_AUTH_SWITCH_ON=false` 和请求头 `zenith=true` 有什么作用？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "什么情况下 `OperateAuth` 会报 `get user and tenant id err`？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`NewConflict` 产生的报错 HTTP 状态与 message 格式是什么？",
+  "expected": [
+   "00-总览与通用约定.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "创建应用源时 displayName 的校验规则是什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "应用源 address 必须是什么格式？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "租户/门户侧用户创建应用源会报什么错？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "接入 Helm 仓库源的正确调用顺序是什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/appsource/chartrepo` 接口返回什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "删除应用包时报 `delete catalogSources failed`，怎么处理？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`artifact should not be empty` 是什么问题？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "预览结果 `PreviewResponse` 包含哪三部分？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "预览报 `not found catalogSource yaml` 和 `not found csv yaml` 分别缺什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/application/apply` 与 `/ecs`、`/apphelmchart` 在发布上有什么共同点？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`exist same hpc application` 怎么解决？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`unsupported AppRefObject Kind` 说明什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`invalid AppPackageManifest ... expected non-empty CatalogSource and package name` 怎么修？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`GET /apppackage/hasinstance` 的用途是什么？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "应用源同步返回\"同步任务已经下发\"是不是失败？",
+  "expected": [
+   "01-应用源与应用包-发布预览.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "OLM 应用的典型安装调用链是什么？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/install` 与 `/subscription` 接口的区别？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "安装后一直看不到 CSV，应如何排查？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`the instance has already been deployed` 怎么解决？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`binaryData` 相关的 `failed to gunzip` / `failed to base64 decode` 是什么问题？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`failed to get valid ConfigMap [...] after retries` 怎么处理？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "删除订阅时报 `no matches for kind` / `the server could not find the requested resource`？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "写操作报 403 但读操作正常，最可能的原因？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/customeresourcelist` 和 `/customeresourcedetails` 的作用？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`PUT /installplan` 的典型用途？",
+  "expected": [
+   "02-Operator与OLM订阅实例接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "Helm Chart 应用与 Helm 实例分别用哪些接口？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "部署容器镜像实例时 `clusters is required`，但传了 `cluster`，为什么？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`AppContainerImageRelease displayName [%s] already exists` 怎么解决？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`invalid dependsOn[0].kind` 报期望 Service 或 AppContainerImageRelease，说明什么？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "依赖 Service 报端口相关错误怎么修？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "批量发布报 `FILE_CHANGED` 怎么处理？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`INVALID_ARCH` 允许的架构值有哪些？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`INVALID_BATCH_ID` 是什么意思？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`no restartable pods or jobs found` 出现在哪个接口？怎么理解？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "配置模板导入报 `missing required field: config.template.xxx.appName` 怎么修？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`waiting for EdgeSyncImage to be propagated` 怎么处理？",
+  "expected": [
+   "03-Helm与容器镜像应用接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "边缘 Helm 实例部署报 `clusters or targets is required` 怎么修？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`targets[].name is required` 和 `targets[].cluster is required` 分别缺什么？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "云边同步的配置接口有哪些？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`CLOUD_EDGE_SYNC_CENTER_ARTIFACT_PENDING` 表示什么？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "定时同步模式的 cron 报 `only daily fixed-time cron or exact-date cron is supported`，正确格式示例？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "同步状态显示部分集群 failed，如何排查？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "边缘部署报 `unknown managed cluster type for xxx` 怎么办？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/ws/applications` 和 `/ws/instances` 分别推送什么消息？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`POST /notify/instance-change` 的用途？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "边缘模式下 `POST /appedge/sync/trigger` 返回 403 怎么排查？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`AppHelmChart %s missing ccos.io/image-sync-cr-name` 怎么处理？",
+  "expected": [
+   "04-边缘应用与云边同步接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "边缘通用应用实例的暂停/恢复/升级/重启接口分别是什么？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`No clusters found` 出现在什么场景？怎么处理？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`get registrySecret.Data[registryConfigKeyUsername] filed` 是什么问题？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "OAM 应用报 `the server could not find the requested resource` 怎么排查？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/getInstances` 与 `/instances` 的区别？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "实例列表为空但应用列表正常，可能原因有哪些？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "更新访问地址接口需要哪些必填字段？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "哪些接口只在 `ZSJ_SWITCH_ON=true` 时注册？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`can't find prices of ProductSpec` 属于哪类问题？怎么处理？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`/monitoring` 接口没有数据怎么排查？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`GET /olm/status` 的用途？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "分类更新接口在边缘模式下为什么会 403？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "`GET /apppublicimages` 与 `GET /apppackagemanifests` 分别查什么？",
+  "expected": [
+   "05-通用应用OAM-HPC与实例辅助接口.md"
+  ],
+  "set": "appmarket"
+ },
+ {
+  "q": "appmarket-gallery 是 HTTP 服务还是 Kubernetes 控制器？它对外\"接口\"的主要形式是什么？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "本项目 master 分支中，哪些控制器只在中心注册、哪些中心和边缘都注册？OLM 控制器有什么特殊之处？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`GALLERY_INNER_CONTROLLER_IN_EDGE` 和 `EnableGalleryEdgeReconcile` 有什么关系？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md",
+   "gallery-05-边缘多集群同步与镜像仓库.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "请列出至少 8 个本项目的 CRD Kind 及其缩写。",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "CRD 对象的 `status.phase`、`status.conditions`、`status.failureReason`、`status.observedGeneration` 分别应该怎么读？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "如何用一条命令查看 Helm 应用实例的全部 conditions？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md",
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "控制器启动时看到 `waiting for OLM APIs before registering OLM controllers` 是不是错误？怎么处理？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "出现 `TooManyRequests` 或 kube client 限流日志时有哪些可调参数？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`AppContainerImage` 的 `spec.sources` 中 `type: image` 但 `image` 为空时会发生什么？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`AppContainerImageRelease` 有哪些 phase？`Upgradable` 表示什么？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "ACIR 报 `RequirementsApplyFailed` 通常有哪些具体原因？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`failed to calculate dependency restart annotations` 怎么排查？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`AppPublicImage` 的 `GetImageMetadataFailed` 是怎么产生的？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "依赖等待器镜像从哪里配置？没配置会怎样？",
+  "expected": [
+   "gallery-01-容器镜像应用-ACI与ACIR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AHC 的 `AppHelmChartFetchReady` 条件出现 `FetchBackoff` 和 `FetchSlowRetry` 有什么区别？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AHC Chart 拉取的退避序列和窗口是多少？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`shared=true` 是否说明 Chart 已经在边缘本地仓库？为什么？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`useEdgeLocalChartRegistry` 的判断规则是什么？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`LoadHelmChartFailed` 和 `CheckChartPackageFailed` 分别在哪一步？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`install retries exhausted` 是什么意思？怎么处理？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`TargetReleaseVersionNotFound` 为什么不自动重试？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`valuesFrom` 报 `could not find ConfigMap '<name>'` 或 `missing key` 怎么排查？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "边缘 AHC 报 `NoSuchKey`，但本地仓库 OCI manifest 可读，可能是什么原因？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "内置 Chart 仓库配置缺失会报哪些错？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AppSubscription 的四个失败码分别代表什么？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`get remote Application failed, http code 404` 和 500 分别怎么排查？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`ApplicationRef` 的 Kind 如何决定制品同步方式？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`HealthzCheckFailed` 和 `ExposeFailed` 分别是什么问题？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`only support one item in the PackageManifest channels` 怎么处理？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "CatalogSource 为什么会调用 CEAKE 接口？常见报错有哪些？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AppPackage 删除卡住时应该看什么？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "Application 控制器如何把 AppSubscription 的错误透传？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`CheckImageFailed` 是哪种资源的失败码？可能的具体原因有哪些？",
+  "expected": [
+   "gallery-04-通用应用-虚机-HPC与OAM.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "虚机应用 `ArtifactNotFound` 和 `unknown StoreRef kind` 有什么区别？",
+  "expected": [
+   "gallery-04-通用应用-虚机-HPC与OAM.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "HPC 的 `GetStoreRefFailed` 和 `GetImageURLFailed` 分别是什么？",
+  "expected": [
+   "gallery-04-通用应用-虚机-HPC与OAM.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "中心发布 Chart 到边缘时，EdgeSyncImage 的 `sourceRegistry` 从哪里来？",
+  "expected": [
+   "gallery-05-边缘多集群同步与镜像仓库.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "Kaptain 缺少 `apphelmcharts/appplications/appsubscriptions` CRD 的根因和修复是什么？",
+  "expected": [
+   "gallery-05-边缘多集群同步与镜像仓库.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "实例变化通知器监听哪些资源、通知什么接口？",
+  "expected": [
+   "gallery-05-边缘多集群同步与镜像仓库.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "边缘 AHC 显示 `FetchSlowRetry` 但 ESI 的 Chart 状态是 True，应该先查什么？",
+  "expected": [
+   "gallery-05-边缘多集群同步与镜像仓库.md",
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "存量 Namespace 脱管为什么不能只删 ClusterPropagationPolicy？",
+  "expected": [
+   "gallery-05-边缘多集群同步与镜像仓库.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "本项目有没有 `/apis/applications` 这样的 HTTP REST 接口实现？",
+  "expected": [
+   "gallery-00-总览-CRD接口与通用排障.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "`AppHelmChart` 的 `spec.chartVersion` 为空时默认值是什么？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AHR 默认 timeout 和 maxHistory 分别是多少？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "AppSubscription 制品下载到本地后上传到哪里？",
+  "expected": [
+   "gallery-03-Operator与订阅链路.md"
+  ],
+  "set": "gallery"
+ },
+ {
+  "q": "什么情况下 `AHC` 会直接把 `status.artifact.path` 设为 `spec.fileName` 而不走 OSS/MinIO 制品状态？",
+  "expected": [
+   "gallery-02-Helm应用-AHC与AHR.md"
+  ],
+  "set": "gallery"
+ }
+]

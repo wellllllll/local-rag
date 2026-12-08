@@ -9,7 +9,8 @@ app/
   config.py       环境变量配置
   embeddings.py   可插拔嵌入层（API / 本地哈希 / fastembed）
   vectorstore.py  Chroma 向量库封装
-  ingest.py       txt/md/pdf/docx/csv 解析与切片
+  ingest.py       txt/md/pdf/docx/csv/xlsx/html 解析与切片
+  cleaning.py     范式化、结构保真、质量门禁、指纹与近重复判定
   graph.py        LangGraph 问答流程
   sessions.py     历史会话持久化（SQLite）
   main.py         FastAPI 服务与接口
@@ -75,6 +76,7 @@ docker compose up -d --build
 | POST | `/api/upload` | multipart 上传文档，返回 file_id 与分块数 |
 | GET | `/api/documents` | 已入库文件列表，含 `chunks`、`size`、`uploaded_at` |
 | DELETE | `/api/documents/{file_id}` | 删除文件及其向量 |
+| GET | `/api/documents/{file_id}/quarantine` | 查看被质量门禁隔离的块 |
 | GET | `/api/sessions` | 历史会话列表（按更新时间倒序） |
 | POST | `/api/sessions` | 手动新建空会话，可带 `title` |
 | GET | `/api/sessions/{session_id}` | 会话详情，含全部消息与引用来源 |
@@ -119,9 +121,34 @@ ssh root@<IP> 'docker restart private-rag'    # .env 是挂载文件，重启后
 
 验证 Key 是否生效：`curl http://<IP>:8000/api/health` 中 `llm_ready` 应为 `true`。
 
+## 入库清洗
+
+上传链路为：解析 → 范式化 → 结构感知分块 → 质量门禁 → 指纹与近重复判定 → 写入 Chroma。
+
+- **结构保真**：Markdown 表格整块切分且每段重复表头；代码块、列表项原子化；标题路径作为上下文前缀写入正文，并存入 `section_path` / `section` / `block_type` / `identifiers` 等元数据。
+- **范式化**：NFKC、BOM/零宽字符、CRLF、空白与 HTML 实体归一；Markdown 链接同时保留锚文本与 URL；代码块内容不被改写。
+- **质量门禁**：短块优先与相邻块合并（代码/表格块不受最短长度限制）；信息量过低的块写入 `data/quarantine/<file_id>.jsonl` 而非直接丢弃。可通过 `GET /api/documents/{file_id}/quarantine` 查看。
+- **增量与去重**：按原始文件 SHA256 判定未变更上传并跳过重建；跨文档近重复用 SimHash 筛选候选 + Jaccard 确认，避免误删文档独有的限定条件。
+- **脱敏**：`CLEAN_REDACT=true` 开启，可单独控制内网 IP 与凭据规则；默认关闭。
+- **格式**：新增 `.xlsx`（标准库解析为 Markdown 表格）、`.html` / `.htm`；扫描版 PDF 需设置 `CLEAN_OCR_ENABLED=true` 并自行安装 `pytesseract`、`pdf2image` 以及 tesseract、poppler。
+
+上传响应会返回 `quality`（保留/合并/去重/隔离数量与平均分）和 `index`（新增/移除/近重复跳过/是否未变更）。所有开关都在 `.env.example` 的 `CLEAN_*` 段落中，未配置时使用推荐默认值。
+
+## 效果评测
+
+`scripts/eval_questions.json` 是从两份测试问题集解析出的 125 道带期望文档的题目（appmarket 80、gallery 45）。`scripts/eval_retrieval.py` 只测检索、不调用大模型，可在容器内运行：
+
+```bash
+docker cp scripts/eval_questions.json private-rag:/tmp/eval_questions.json
+docker cp scripts/eval_retrieval.py private-rag:/tmp/eval_retrieval.py
+docker exec -e 'EVAL_EXCLUDE=06-测试问题集.md,gallery-99-知识库测试问题.md' \
+  private-rag python3 /tmp/eval_retrieval.py /tmp/eval_questions.json
+```
+
+输出包含 `recall@1/3/5`、`mrr@5`、分组指标和未命中题目。`EVAL_EXCLUDE` 用于排除「测试问题集」自身——问题原文一旦入库，检索会优先命中题目所在文档，导致评测失真；生产环境也建议把这两份文件仅作评测集使用。
+
 ## 后续可扩展
 
-- 在 `ingest.py` 增加 OCR / Excel / 网页解析
 - 在 `graph.py` 增加多轮对话压缩、重排序（reranker）
 - 把 Chroma 换成 Milvus / Qdrant 以支撑更大规模数据
 - 给上传和问答接口加鉴权（目前面向内网使用）

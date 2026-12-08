@@ -1,6 +1,8 @@
 """私有知识库服务入口：文件上传 + LangGraph 问答。"""
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -14,9 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .config import UPLOAD_DIR, load_settings
+from .config import QUARANTINE_DIR, UPLOAD_DIR, load_settings
 from .graph import build_chat_model, build_graph
-from .ingest import MAX_UPLOAD_BYTES, ingest_path, safe_filename, save_upload
+from .ingest import MAX_UPLOAD_BYTES, ingest_path_with_report, safe_filename, save_upload
 from .sessions import SessionStore
 from .vectorstore import KnowledgeBase
 
@@ -120,12 +122,15 @@ async def upload(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 def index_upload(content: bytes, display_name: str) -> dict[str, Any]:
+    source_hash = hashlib.sha256(content).hexdigest()
     try:
         file_id, path = save_upload(content, display_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
-        chunks = ingest_path(path, file_id, display_name, app.state.settings)
+        chunks, report = ingest_path_with_report(
+            path, file_id, display_name, app.state.settings, source_hash
+        )
     except Exception as exc:
         path.unlink(missing_ok=True)
         app.state.kb.delete_file(file_id)
@@ -133,15 +138,37 @@ def index_upload(content: bytes, display_name: str) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="文件无法解析，请检查格式和文件内容") from exc
     if not chunks:
         path.unlink(missing_ok=True)
-        raise HTTPException(status_code=422, detail="没有可索引的文本。扫描版 PDF 请先进行文字识别")
+        raise HTTPException(status_code=422, detail="没有可索引的文本。扫描版 PDF 请先开启 OCR 或进行文字识别")
     try:
-        added = app.state.kb.add(chunks, file_id)
+        index_report = app.state.kb.add_with_report(chunks, file_id, source_hash)
     except Exception as exc:
         logger.exception("文档入库失败")
         app.state.kb.delete_file(file_id)
         path.unlink(missing_ok=True)
         raise HTTPException(status_code=503, detail="文档入库失败，请稍后重试") from exc
-    return {"file_id": file_id, "filename": display_name, "chunks": added}
+    return {
+        "file_id": file_id,
+        "filename": display_name,
+        "chunks": index_report["added"],
+        "quality": report.as_dict(),
+        "index": {key: value for key, value in index_report.items() if key != "added"},
+    }
+
+
+@app.get("/api/documents/{file_id}/quarantine")
+def quarantined_chunks(file_id: str) -> list[dict[str, Any]]:
+    """查看被质量门禁隔离的块，确认后再决定是否人工补录。"""
+    _check_session_id(file_id)
+    path = QUARANTINE_DIR / f"{file_id}.jsonl"
+    if not path.is_file():
+        return []
+    result: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            result.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return result
 
 
 @app.delete("/api/documents/{file_id}")

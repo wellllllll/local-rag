@@ -10,6 +10,7 @@ from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
 from .bm25 import BM25Index, technical_identifiers
+from .cleaning import hamming, jaccard, simhash, token_set
 from .config import CHROMA_DIR, Settings
 from .embeddings import build_embeddings
 from .ingest import MARKDOWN_HEADING, has_chunk_content
@@ -31,16 +32,67 @@ class KnowledgeBase:
         self._bm25: BM25Index | None = None
         self._markdown_chunks: dict[tuple[str, int], Document] = {}
         self._noncontent_chunks = 0
+        self._fingerprints: list[tuple[int, set[str]]] | None = None
         logger.info("向量库就绪：collection=%s, dir=%s", self.collection_name, CHROMA_DIR)
 
     def add(self, docs: list[Document], file_id: str) -> int:
+        """兼容旧调用，只返回实际写入数量。"""
+        return int(self.add_with_report(docs, file_id).get("added", 0))
+
+    def add_with_report(
+        self, docs: list[Document], file_id: str, source_hash: str = ""
+    ) -> dict[str, Any]:
+        """增量入库：同指纹跳过；新块与已有块做 SimHash + Jaccard 双重近重复判定。"""
+        report: dict[str, Any] = {
+            "added": 0,
+            "removed": 0,
+            "near_duplicates": 0,
+            "unchanged": False,
+        }
         if not docs:
-            return 0
+            return report
         with self._index_lock:
-            self.delete_file(file_id)
-            self._bm25 = None
-            self.store.add_documents(docs)
-        return len(docs)
+            existing = self.store.get(where={"file_id": file_id}, include=["metadatas"])
+            metadatas = existing.get("metadatas") or []
+            if (
+                self.settings.clean_incremental
+                and source_hash
+                and metadatas
+                and all(meta.get("source_hash") == source_hash for meta in metadatas if meta)
+            ):
+                report["unchanged"] = True
+                return report
+
+            report["removed"] = self.delete_file(file_id)
+            self._load_retrieval_index()
+            fingerprints = list(self._fingerprints or [])
+            accepted: list[Document] = []
+            for doc in docs:
+                body = doc.page_content
+                signature = simhash(body)
+                tokens = token_set(body)
+                duplicate = False
+                if self.settings.clean_dedup_near:
+                    for old_signature, old_tokens in fingerprints:
+                        if hamming(signature, old_signature) <= self.settings.clean_simhash_distance:
+                            if jaccard(tokens, old_tokens) >= self.settings.clean_jaccard_threshold:
+                                duplicate = True
+                                break
+                if duplicate:
+                    report["near_duplicates"] += 1
+                    continue
+                accepted.append(doc)
+                fingerprints.append((signature, tokens))
+            if accepted:
+                self.store.add_documents(accepted)
+                self._fingerprints = fingerprints
+                self._bm25 = None
+            report["added"] = len(accepted)
+        logger.info(
+            "入库 %s：新增 %d，移除 %d，近重复跳过 %d，未变更=%s",
+            file_id, report["added"], report["removed"], report["near_duplicates"], report["unchanged"],
+        )
+        return report
 
     def delete_file(self, file_id: str) -> int:
         with self._index_lock:
@@ -48,6 +100,7 @@ class KnowledgeBase:
             ids = existing.get("ids") or []
             if ids:
                 self._bm25 = None
+                self._fingerprints = None
                 self.store.delete(ids=ids)
         return len(ids)
 
@@ -141,6 +194,9 @@ class KnowledgeBase:
             and isinstance(doc.metadata.get("chunk"), int)
         }
         self._noncontent_chunks = len(data["ids"]) - len(docs)
+        self._fingerprints = [
+            (simhash(doc.page_content), token_set(doc.page_content)) for doc in docs
+        ]
         self._bm25 = BM25Index(docs)
 
     @staticmethod
