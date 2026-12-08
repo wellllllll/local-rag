@@ -21,8 +21,13 @@ logger = logging.getLogger("rag.ingest")
 
 SUPPORTED_EXT = {".txt", ".md", ".markdown", ".log", ".pdf", ".docx", ".csv"}
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+MARKDOWN_RULE = re.compile(r"(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})")
 MARKDOWN_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 MARKDOWN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def has_chunk_content(text: str) -> bool:
+    return any(line.strip() and not MARKDOWN_RULE.fullmatch(line.strip()) for line in text.splitlines())
 
 
 def safe_filename(name: str) -> str:
@@ -97,7 +102,7 @@ def ingest_path(path: Path, file_id: str, display_name: str, settings: Settings)
         chunk_overlap=settings.chunk_overlap,
         separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
     )
-    chunks = splitter.split_documents(docs)
+    chunks = [chunk for chunk in splitter.split_documents(docs) if has_chunk_content(chunk.page_content)]
     for i, chunk in enumerate(chunks):
         chunk.metadata.update(
             {

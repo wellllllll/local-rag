@@ -7,10 +7,37 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from heapq import nsmallest
+from string import punctuation
 
 from langchain_core.documents import Document
 
 _TOKEN_RE = re.compile(r"([\u3400-\u4dbf\u4e00-\u9fff]+)|([a-z0-9]+)")
+
+
+_IDENTIFIER_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+|[A-Za-z][A-Za-z0-9]*")
+
+
+def technical_identifiers(text: str) -> set[str]:
+    return {
+        token.casefold()
+        for token in _IDENTIFIER_RE.findall(text)
+        if "_" in token
+        or re.search(r"[a-z][A-Z]", token)
+        or (len(token) >= 3 and token.isupper())
+    }
+
+
+def explained_identifiers(text: str) -> set[str]:
+    identifiers: set[str] = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("#") or line.endswith(("?", "？")):
+            continue
+        for match in re.finditer(r"`([^`]+)`", line):
+            explanation = line[match.end():].strip(punctuation + " \t")
+            if len(explanation) >= 8:
+                identifiers.update(technical_identifiers(match[1]))
+    return identifiers
 
 
 def _tokens(text: str, *, include_han_unigrams: bool = False) -> Iterator[str]:
@@ -29,12 +56,16 @@ def _tokens(text: str, *, include_han_unigrams: bool = False) -> Iterator[str]:
 class BM25Index:
     def __init__(self, documents: Iterable[Document]):
         self.documents: dict[str, Document] = {}
+        self.identifiers: dict[str, set[str]] = {}
+        self.explained: dict[str, set[str]] = {}
         self._postings: dict[str, list[tuple[str, int]]] = defaultdict(list)
         lengths: dict[str, int] = {}
         for doc in documents:
             if doc.id is None:
                 raise ValueError("BM25 文档缺少分块 ID")
             self.documents[doc.id] = doc
+            self.identifiers[doc.id] = technical_identifiers(doc.page_content)
+            self.explained[doc.id] = explained_identifiers(doc.page_content)
             counts = Counter(_tokens(doc.page_content, include_han_unigrams=True))
             lengths[doc.id] = sum(counts.values())
             for term, count in counts.items():
@@ -65,5 +96,14 @@ class BM25Index:
                     continue
                 scores[doc_id] += idf * frequency * (self._k1 + 1) / (frequency + self._norm[doc_id])
 
-        ranked = nsmallest(k, scores, key=lambda doc_id: (-scores[doc_id], doc_id))
+        identifiers = technical_identifiers(query)
+        specific = {identifier for identifier in identifiers if len(identifier) >= 8}
+        ranked = nsmallest(
+            k, scores,
+            key=lambda doc_id: (
+                -len(specific & self.explained[doc_id]),
+                -len(identifiers & self.identifiers[doc_id]),
+                -scores[doc_id], doc_id,
+            ),
+        )
         return [(self.documents[doc_id], scores[doc_id]) for doc_id in ranked]

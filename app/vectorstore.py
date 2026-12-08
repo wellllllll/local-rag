@@ -9,9 +9,10 @@ from typing import Any, Optional
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
-from .bm25 import BM25Index
+from .bm25 import BM25Index, technical_identifiers
 from .config import CHROMA_DIR, Settings
 from .embeddings import build_embeddings
+from .ingest import MARKDOWN_HEADING, has_chunk_content
 
 logger = logging.getLogger("rag.store")
 
@@ -28,6 +29,8 @@ class KnowledgeBase:
         )
         self._index_lock = RLock()
         self._bm25: BM25Index | None = None
+        self._markdown_chunks: dict[tuple[str, int], Document] = {}
+        self._noncontent_chunks = 0
         logger.info("向量库就绪：collection=%s, dir=%s", self.collection_name, CHROMA_DIR)
 
     def add(self, docs: list[Document], file_id: str) -> int:
@@ -56,6 +59,7 @@ class KnowledgeBase:
             return []
         where = {"file_id": file_id} if file_id else None
         results = self.store.similarity_search_with_score(query, k=k, filter=where)
+        results = [item for item in results if has_chunk_content(item[0].page_content)]
 
         threshold = self.settings.score_threshold
         if threshold > 0:
@@ -68,15 +72,11 @@ class KnowledgeBase:
     ) -> list[tuple[Document, float]]:
         with self._index_lock:
             if self._bm25 is None:
-                data = self.store.get(include=["documents", "metadatas"])
-                self._bm25 = BM25Index(
-                    Document(id=doc_id, page_content=content, metadata=metadata or {})
-                    for doc_id, content, metadata in zip(
-                        data["ids"], data["documents"], data["metadatas"]
-                    )
-                )
+                self._load_retrieval_index()
             index = self._bm25
-            vector_hits = self.search(query, k=k, file_id=file_id)
+            markdown_chunks = self._markdown_chunks
+            # 旧索引可能含无正文分块。多取同等数量，过滤后仍保留足够的候选。
+            vector_hits = self.search(query, k=k + self._noncontent_chunks, file_id=file_id)[:k]
 
         keyword_hits = index.search_with_scores(query, k=k, file_id=file_id)
         # RRF 合并两路排名，避免直接比较向量距离和 BM25 分数。
@@ -87,8 +87,17 @@ class KnowledgeBase:
                 documents[doc.id] = doc
                 scores[doc.id] += 1 / (60 + rank)
 
-        ranked = sorted(scores, key=scores.__getitem__, reverse=True)
-        fused_hits = [(documents[doc_id], scores[doc_id]) for doc_id in ranked]
+        identifiers = technical_identifiers(query)
+        specific = {identifier for identifier in identifiers if len(identifier) >= 8}
+        ranked = sorted(
+            scores,
+            key=lambda doc_id: (
+                -len(specific & index.explained[doc_id]),
+                -len(identifiers & index.identifiers[doc_id]),
+                -scores[doc_id],
+            ),
+        )
+        fused_hits = [(documents[doc_id], scores[doc_id]) for doc_id in ranked[:k]]
         if request_id is not None:
             for route, hits in (
                 ("vector_distance", vector_hits), ("bm25", keyword_hits), ("rrf", fused_hits)
@@ -106,7 +115,60 @@ class KnowledgeBase:
                         for rank, (doc, score) in enumerate(hits, 1)
                     ],
                 )
-        return fused_hits
+        hits = []
+        for doc, score in fused_hits:
+            expanded = self._expand_markdown(doc, markdown_chunks)
+            if specific and specific <= index.explained[doc.id]:
+                expanded = Document(
+                    id=expanded.id, page_content=expanded.page_content,
+                    metadata={**expanded.metadata, "explains_identifiers": True},
+                )
+            hits.append((expanded, score))
+        return hits
+
+    def _load_retrieval_index(self) -> None:
+        data = self.store.get(include=["documents", "metadatas"])
+        docs = [
+            Document(id=doc_id, page_content=content, metadata=metadata or {})
+            for doc_id, content, metadata in zip(data["ids"], data["documents"], data["metadatas"])
+            if has_chunk_content(content)
+        ]
+        self._markdown_chunks = {
+            (doc.metadata["file_id"], doc.metadata["chunk"]): doc
+            for doc in docs
+            if doc.metadata.get("filename", "").lower().endswith((".md", ".markdown"))
+            and doc.metadata.get("file_id")
+            and isinstance(doc.metadata.get("chunk"), int)
+        }
+        self._noncontent_chunks = len(data["ids"]) - len(docs)
+        self._bm25 = BM25Index(docs)
+
+    @staticmethod
+    def _expand_markdown(doc: Document, chunks: dict[tuple[str, int], Document]) -> Document:
+        file_id = doc.metadata.get("file_id")
+        chunk = doc.metadata.get("chunk")
+        if (file_id, chunk) not in chunks:
+            return doc
+        previous = chunks.get((file_id, chunk - 1))
+        parts = [doc]
+        if previous and not MARKDOWN_HEADING.match(doc.page_content):
+            parts.insert(0, previous)
+        for number in range(chunk + 1, chunk + 3):
+            following = chunks.get((file_id, number))
+            if following is None or MARKDOWN_HEADING.match(following.page_content):
+                break
+            parts.append(following)
+        if len(parts) == 1:
+            return doc
+        return Document(
+            id=doc.id,
+            page_content="\n\n".join(part.page_content for part in parts),
+            metadata={
+                **doc.metadata,
+                "chunk_start": parts[0].metadata["chunk"],
+                "chunk_end": parts[-1].metadata["chunk"],
+            },
+        )
 
     def count(self) -> int:
         return int(self.store._collection.count())

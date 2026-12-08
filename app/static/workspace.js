@@ -291,6 +291,8 @@ function showSources(message, sources) {
   for (const [index, source] of sources.entries()) {
     const location = Number.isInteger(source.page)
       ? ` · 第 ${source.page + 1} 页`
+      : Number.isInteger(source.chunk_start) && Number.isInteger(source.chunk_end)
+        ? ` · 片段 ${source.chunk_start + 1}–${source.chunk_end + 1}`
       : Number.isInteger(source.chunk) ? ` · 片段 ${source.chunk + 1}` : '';
     const details = element('details', 'source');
     details.append(element('summary', '', `[${index + 1}] ${source.filename}${location}`));
