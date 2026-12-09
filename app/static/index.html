@@ -54,16 +54,16 @@
         <header class="chat-heading">
           <div class="chat-heading-text">
             <h2 id="chat-title">知识问答</h2>
-            <p>从你的资料中寻找答案</p>
+            <p id="chat-description">从你的资料中寻找答案</p>
           </div>
           <span class="scope-chip" id="scope-chip" hidden></span>
         </header>
         <div class="chat" id="chat" role="log" aria-label="对话记录">
           <div class="welcome" id="welcome">
             <div class="welcome-mark" aria-hidden="true">✳</div>
-            <h2>今天想查什么？</h2>
-            <p>上传资料后开始提问，回答中的引用可以展开查看原文。</p>
-            <div class="suggestions" aria-label="示例问题">
+            <h2 id="welcome-title">今天想查什么？</h2>
+            <p id="welcome-description">上传资料后开始提问，回答中的引用可以展开查看原文。</p>
+            <div class="suggestions" id="knowledge-suggestions" aria-label="示例问题">
               <button type="button">这份资料讲了什么？</button>
               <button type="button">有哪些关键结论？</button>
               <button type="button">有哪些需要落实的事项？</button>
@@ -74,8 +74,14 @@
           <div class="composer-box">
             <textarea id="question" aria-label="输入问题" maxlength="4000" rows="2" placeholder="输入你想了解的问题…"></textarea>
             <div class="composer-actions">
-              <label for="scope">检索范围</label>
-              <select id="scope"><option value="">全部文档</option></select>
+              <label class="knowledge-switch">
+                <input id="use-knowledge-base" type="checkbox" role="switch" checked autocomplete="off">
+                <span>知识库问答</span>
+              </label>
+              <div class="scope-field" id="scope-field">
+                <label for="scope">检索范围</label>
+                <select id="scope"><option value="">全部文档</option></select>
+              </div>
               <button class="send" id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
             </div>
           </div>
@@ -153,6 +159,7 @@
               <button id="draft-download" class="send" type="button">下载 Markdown</button>
             </div>
             <textarea id="draft-markdown" rows="12" aria-label="编辑 Markdown 草稿" hidden></textarea>
+            <p id="draft-preview-note" class="draft-hint" hidden></p>
             <article id="draft-preview" class="draft-preview" aria-label="草稿预览"></article>
             <div id="draft-sources" class="sources" aria-label="参考来源"></div>
           </section>

@@ -15,13 +15,17 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .config import QUARANTINE_DIR, UPLOAD_DIR, Settings, load_settings
-from .drafts import OutlineRequest, SectionRequest, plan_outline, write_section
+from .drafts import (
+    IncompleteSectionError, OutlineRequest, SectionRequest, aclosing,
+    plan_outline, prepare_section, stream_section, write_section,
+)
 from .graph import build_chat_model, build_graph, call_llm
 from .ingest import MAX_UPLOAD_BYTES, ingest_path_with_report, safe_filename, save_upload
 from .model_config import (
@@ -83,6 +87,7 @@ class QueryRequest(BaseModel):
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     file_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     session_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    use_knowledge_base: bool = True
 
 
 class SessionCreate(BaseModel):
@@ -400,17 +405,82 @@ def draft_outline(req: OutlineRequest) -> dict[str, list[str]]:
         raise HTTPException(status_code=502, detail="大纲生成失败，请重试或手动填写大纲") from exc
 
 
-@app.post("/api/drafts/section")
-def draft_section(req: SectionRequest) -> dict[str, Any]:
+def _section_runtime(req: SectionRequest) -> ModelRuntime:
     if req.section_index >= len(req.sections):
         raise HTTPException(status_code=422, detail="章节序号超出大纲范围")
     runtime = app.state.model_runtime
     _check_draft_scope(req.file_id, runtime)
+    return runtime
+
+
+def _section_error(req: SectionRequest, request_id: str, stage: str, exc: Exception) -> str:
+    status = exc.status_code if isinstance(exc, APIStatusError) else None
+    logger.error(
+        "request_id=%s stage=%s chapter=%d error=%s upstream_status=%s",
+        request_id, stage, req.section_index + 1, type(exc).__name__, status,
+    )
+    if stage == "section_retrieval":
+        reason = "检索章节资料失败，请检查知识库和嵌入服务。"
+    elif isinstance(exc, APITimeoutError):
+        reason = "模型响应超时，可在「模型设置」中检查超时配置。"
+    elif isinstance(exc, APIConnectionError):
+        reason = "无法连接模型网关，请检查网关地址和网络。"
+    elif status in (401, 403):
+        reason = "模型网关拒绝访问，请检查 API Key 和模型权限。"
+    elif status == 429:
+        reason = "模型网关已限流或额度不足，请稍后重试。"
+    elif isinstance(exc, APIStatusError) and exc.code == "context_length_exceeded":
+        reason = "章节输入超出模型的上下文限制，请缩小资料范围或调整章节。"
+    elif status is not None:
+        reason = f"模型网关返回 HTTP {status}，请检查模型配置和网关日志。"
+    elif isinstance(exc, IncompleteSectionError):
+        reason = "模型没有返回完整正文，请检查模型的输出限制后重试。"
+    else:
+        reason = "章节生成异常，请根据请求编号查看服务日志。"
+    return f"{reason} 请求编号 {request_id}"
+
+
+@app.post("/api/drafts/section")
+def draft_section(req: SectionRequest) -> dict[str, Any]:
+    runtime = _section_runtime(req)
     try:
         return write_section(app.state.kb, runtime.llm, req)
     except Exception as exc:
-        logger.error("第 %d 章生成失败：%s", req.section_index + 1, type(exc).__name__)
-        raise HTTPException(status_code=502, detail="本章生成失败，请重试") from exc
+        detail = _section_error(req, uuid4().hex, "section", exc)
+        raise HTTPException(status_code=502, detail=detail) from exc
+
+
+@app.post("/api/drafts/section/stream")
+def draft_section_stream(req: SectionRequest) -> StreamingResponse:
+    request_id = uuid4().hex
+    try:
+        runtime = _section_runtime(req)
+        user, sources = prepare_section(app.state.kb, req)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        detail = _section_error(req, request_id, "section_retrieval", exc)
+        raise HTTPException(status_code=502, detail=detail) from exc
+
+    logger.info(
+        "request_id=%s stage=section_generation chapter=%d source_count=%d input_chars=%d",
+        request_id, req.section_index + 1, len(sources), len(user),
+    )
+
+    async def events():
+        try:
+            async with aclosing(stream_section(runtime.llm, user, sources, req.section_index)) as stream:
+                async for event in stream:
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+        except Exception as exc:
+            detail = _section_error(req, request_id, "section_generation", exc)
+            yield json.dumps({"type": "error", "detail": detail}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Request-ID": request_id},
+    )
 
 
 @app.post("/api/query")
@@ -419,24 +489,35 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     if not question:
         raise HTTPException(status_code=422, detail="请输入问题")
     runtime = app.state.model_runtime
-    if runtime.graph is None:
+    if runtime.llm is None:
         raise HTTPException(
             status_code=503,
             detail="请先在「模型设置」页面配置网关地址、模型名称和 API Key",
         )
     request_id = uuid4().hex
     response.headers["X-Request-ID"] = request_id
-    logger.info("request_id=%s stage=query status=start", request_id)
-    state: dict[str, Any] = {
-        "request_id": request_id,
-        "question": question,
-        "history": req.history[-6:],
-        "rewrite_count": 0,
-        "top_k": req.top_k,
-        "file_id": req.file_id,
-    }
+    logger.info(
+        "request_id=%s stage=query status=start use_knowledge_base=%s",
+        request_id, req.use_knowledge_base,
+    )
+    file_id = req.file_id if req.use_knowledge_base else None
     try:
-        result = runtime.graph.invoke(state)
+        if req.use_knowledge_base:
+            result = runtime.graph.invoke({
+                "request_id": request_id,
+                "question": question,
+                "history": req.history[-6:],
+                "rewrite_count": 0,
+                "top_k": req.top_k,
+                "file_id": file_id,
+            })
+        else:
+            result = {"answer": call_llm(
+                runtime.llm,
+                "你是通用聊天助手。根据对话回答用户的问题。优先使用用户的语言，遇到不确定的信息时如实说明。",
+                question,
+                history=req.history,
+            )}
     except Exception as exc:
         logger.exception("request_id=%s 问答失败", request_id)
         raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
@@ -445,7 +526,8 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     session: Optional[dict[str, Any]] = None
     try:
         session = _sessions().record_exchange(
-            req.session_id, question, answer, sources, req.file_id
+            req.session_id, question, answer, sources, file_id,
+            use_knowledge_base=req.use_knowledge_base,
         )
     except Exception:
         # 落库失败不影响本次回答，只记日志。

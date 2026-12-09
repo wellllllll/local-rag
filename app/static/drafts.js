@@ -24,12 +24,43 @@
     };
   }
 
-  function request(step, payload) {
-    return api('/api/drafts/' + step, {
+  function draftRequest(payload) {
+    return {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload)
-    });
+    };
+  }
+
+  async function requestSection(payload, onText) {
+    const response = await fetch('/api/drafts/section/stream', draftRequest(payload));
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(typeof data?.detail === 'string' ? data.detail : `章节请求失败（HTTP ${response.status}）。`);
+    }
+    if (!response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
+      throw new Error('章节接口未返回流式数据，请检查服务版本和网关配置。');
+    }
+    const requestId = response.headers.get('X-Request-ID');
+    const interrupted = '章节响应中断，请重试。' + (requestId ? ' 请求编号 ' + requestId : '');
+    let pending = '';
+    try {
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        const lines = (pending + chunk).split('\n');
+        pending = lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.type === 'delta') onText(event.text);
+          if (event.type === 'done') return {markdown: event.markdown, sources: event.sources};
+          if (event.type === 'error') throw new Error(event.detail);
+        }
+      }
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof SyntaxError) throw new Error(interrupted, {cause: error});
+      throw error;
+    }
+    throw new Error(interrupted);
   }
 
   function resetProgress() {
@@ -46,7 +77,7 @@
     fields.disabled = true;
     setStatus('正在检索资料并拟写大纲…');
     try {
-      const result = await request('outline', settings);
+      const result = await api('/api/drafts/outline', draftRequest(settings));
       outline.value = result.sections.join('\n');
       resetProgress();
       setStatus('大纲已生成。你可以调整章节，再生成草稿。');
@@ -59,6 +90,27 @@
 
   function markdownText(value) {
     return value.replace(/[\\`*_{}\[\]<>#!~|]/g, '\\$&');
+  }
+
+  function showDraft(topic, sections, {chapters, partial}, streaming) {
+    const parts = chapters.map(chapter => chapter.markdown);
+    if (partial) parts.push(partial);
+    editor.value = [
+      '# ' + markdownText(topic),
+      ...parts.map((text, index) => '## ' + markdownText(sections[index]) + '\n\n' + text)
+    ].join('\n\n') + '\n';
+    draftTopic = topic;
+    draftSources = chapters.flatMap(chapter => chapter.sources);
+    const note = $('draft-preview-note');
+    note.hidden = !partial;
+    note.textContent = streaming ? '本章正在生成，完成后会核验引用。' : '本章生成中断，以下草稿含未核验的正文。';
+    const result = $('draft-result');
+    const firstPreview = result.hidden;
+    result.hidden = false;
+    renderPreview();
+    if (firstPreview && !$('view-draft').hidden) {
+      $('draft-result-title').scrollIntoView({block: 'nearest'});
+    }
   }
 
   generate.onclick = async () => {
@@ -79,31 +131,43 @@
 
     const payload = {...settings, sections};
     const key = JSON.stringify(payload);
-    if (pendingDraft?.key !== key) pendingDraft = {key, chapters: []};
-    const {chapters} = pendingDraft;
+    if (pendingDraft?.key !== key) pendingDraft = {key, chapters: [], partial: ''};
+    const progress = pendingDraft;
+    const {chapters} = progress;
     fields.disabled = true;
     editor.readOnly = true;
+    $('draft-edit').disabled = true;
+    $('draft-download').disabled = true;
+    let frame = null;
+    const showProgress = (streaming) => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      showDraft(settings.topic, sections, progress, streaming);
+    };
     try {
       for (let index = chapters.length; index < sections.length; index += 1) {
         setStatus(`正在生成第 ${index + 1}/${sections.length} 章 · ${sections[index]}`);
-        chapters.push(await request('section', {...payload, section_index: index}));
+        let text = '';
+        const chapter = await requestSection({...payload, section_index: index}, (delta) => {
+          text += delta;
+          progress.partial = text;
+          if (frame === null) frame = requestAnimationFrame(() => showProgress(true));
+        });
+        chapters.push(chapter);
+        progress.partial = '';
+        showProgress(true);
       }
-      editor.value = [
-        '# ' + markdownText(settings.topic),
-        ...chapters.map(({markdown}, index) => '## ' + markdownText(sections[index]) + '\n\n' + markdown)
-      ].join('\n\n') + '\n';
-      draftTopic = settings.topic;
-      draftSources = chapters.flatMap(chapter => chapter.sources);
       resetProgress();
-      $('draft-result').hidden = false;
-      renderPreview();
       setStatus(`草稿已生成，共 ${chapters.length} 章，引用 ${draftSources.length} 处资料片段。`);
     } catch (error) {
+      if (progress.partial) showProgress(false);
       setStatus(`第 ${chapters.length + 1} 章生成失败。已完成 ${chapters.length}/${sections.length} 章。${error.message}`, true);
       generate.textContent = '继续生成草稿';
     } finally {
       fields.disabled = false;
       editor.readOnly = false;
+      $('draft-edit').disabled = false;
+      $('draft-download').disabled = false;
     }
   };
 

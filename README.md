@@ -54,7 +54,7 @@ docker compose up -d --build
 **生成文档页**
 
 - 输入主题，选择全部资料或指定文件。可以先生成操作指南大纲再调整，也可以直接手动填写大纲。
-- 确认大纲后逐章检索和生成。点击正文中的引用可查看对应资料片段，缺少证据的章节会标为「待确认」。
+- 确认大纲后逐章检索并实时显示正文。章节中断时保留已完成章节和当前片段，点击「继续生成草稿」可重试失败章节。点击已核验的引用可查看资料片段，缺少证据的章节会标为「待确认」。
 - 支持在线编辑 Markdown 和下载带参考来源的 `.md` 文件。草稿保存在当前页面，刷新前请先下载。
 
 **模型设置页**
@@ -106,14 +106,17 @@ docker compose up -d --build
 | GET | `/api/documents/{file_id}/quarantine` | 查看被质量门禁隔离的块 |
 | GET | `/api/sessions` | 历史会话列表（按更新时间倒序） |
 | POST | `/api/sessions` | 手动新建空会话，可带 `title` |
-| GET | `/api/sessions/{session_id}` | 会话详情，含全部消息与引用来源 |
+| GET | `/api/sessions/{session_id}` | 会话详情，含问答模式、全部消息与引用来源 |
 | PATCH | `/api/sessions/{session_id}` | 重命名会话，`{"title":"..."}` |
 | DELETE | `/api/sessions/{session_id}` | 删除会话及其消息 |
-| POST | `/api/query` | `{"question":"...", "history":[], "top_k":4}`，可传入 `file_id` 将检索限定为指定文档；可传 `session_id` 把本轮问答写入指定会话，不传或会话已不存在时自动新建，并在响应 `session` 字段返回会话信息 |
+| POST | `/api/query` | 接收 `question` 和可选的 `history`、`use_knowledge_base`、`top_k`、`file_id`、`session_id`。会话信息通过响应的 `session` 字段返回。缺少同模式的指定会话时自动新建 |
 | POST | `/api/drafts/outline` | 传入 `topic`，可选 `requirements` 和 `file_id`，返回 `sections` 章节标题列表 |
 | POST | `/api/drafts/section` | 在大纲请求字段的基础上传入确认后的 `sections` 和从 0 开始的 `section_index`，返回本章 `markdown` 和 `sources` |
+| POST | `/api/drafts/section/stream` | 请求与 `/api/drafts/section` 相同。逐行返回 JSON，`delta` 事件携带 `text`，`done` 事件携带最终 `markdown` 和 `sources`，流中断于服务端错误时返回 `error` 事件及 `detail` |
 
-查询并用 Chroma 向量检索和 BM25 关键词检索。两路候选按倒数排名融合（RRF）合并去重，再由问答模型按相关性重排。`sources` 按最终顺序返回，最多 `top_k` 条。每条来源的 `score` 为召回阶段的 RRF 分数。
+问答页默认开启「知识库问答」。关闭后可直接进行通用聊天。切换模式会开启新对话，历史会话会恢复各自的问答模式。
+
+`use_knowledge_base` 默认为 `true`，使用 Chroma 向量检索和 BM25 关键词检索，可用 `file_id` 限定到指定文档。两路候选按倒数排名融合（RRF）合并去重，再由问答模型按相关性重排。`sources` 最多返回 `top_k` 条，每条来源的 `score` 为召回阶段的 RRF 分数。传入 `false` 时直接调用当前模型，跳过检索并返回空的 `sources`。
 
 示例：
 

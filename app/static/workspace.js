@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const chat = $('chat');
 const scope = $('scope');
+const knowledgeSwitch = $('use-knowledge-base');
 const question = $('question');
 const dialog = $('delete-dialog');
 const sessionDialog = $('session-dialog');
@@ -361,7 +362,7 @@ function showFileStatus(message, error = false) {
 function updateScopeChip() {
   const chip = $('scope-chip');
   const doc = documents.find(item => item.file_id === scope.value);
-  chip.hidden = !doc;
+  chip.hidden = !knowledgeSwitch.checked || !doc;
   if (doc) {
     chip.textContent = `仅检索：${doc.filename}`;
     chip.title = doc.filename;
@@ -474,6 +475,7 @@ async function upload(files) {
 
 function askWithFile(fileId) {
   if (asking || loadingSession) return;
+  setKnowledgeMode(true);
   if (messages.length) {
     startNewSession('已切换为仅检索该文档，已开启新对话；之前的问答保存在左侧历史会话中。');
   } else {
@@ -489,7 +491,8 @@ function askWithFile(fileId) {
 function addMessage(role, text) {
   const message = element('article', `message ${role}`);
   const bubble = element('div', 'bubble', text);
-  message.append(element('div', 'message-label', role === 'user' ? '你' : '知识库助手'), bubble);
+  const assistantLabel = knowledgeSwitch.checked ? '知识库助手' : '聊天助手';
+  message.append(element('div', 'message-label', role === 'user' ? '你' : assistantLabel), bubble);
   $('welcome').hidden = true;
   chat.append(message);
   chat.scrollTop = chat.scrollHeight;
@@ -537,7 +540,19 @@ function renderConversation() {
 }
 
 function updateHeading(title) {
-  $('chat-title').textContent = title || '知识问答';
+  $('chat-title').textContent = title || (knowledgeSwitch.checked ? '知识问答' : '通用聊天');
+}
+
+function setKnowledgeMode(enabled) {
+  knowledgeSwitch.checked = enabled;
+  $('scope-field').hidden = !enabled;
+  $('chat-description').textContent = enabled ? '从你的资料中寻找答案' : '通用聊天 · 直接向模型提问';
+  $('welcome-title').textContent = enabled ? '今天想查什么？' : '今天想聊什么？';
+  $('welcome-description').textContent = enabled
+    ? '上传资料后开始提问，回答中的引用可以展开查看原文。'
+    : '可以提问、讨论想法，也可以接着上一轮追问。';
+  $('knowledge-suggestions').hidden = !enabled;
+  updateScopeChip();
 }
 
 function applyScope(fileId) {
@@ -549,6 +564,7 @@ function setBusy(busy) {
   $('send').disabled = busy;
   $('new-chat').disabled = busy;
   scope.disabled = busy;
+  knowledgeSwitch.disabled = busy;
 }
 
 /* ------------------------------ 历史会话 ------------------------------ */
@@ -706,10 +722,12 @@ async function openSession(sessionId) {
     return;
   }
   loadingSession = true;
+  setBusy(true);
   renderSessions();
   try {
     const detail = await api('/api/sessions/' + encodeURIComponent(sessionId));
     currentSessionId = detail.id;
+    setKnowledgeMode(detail.use_knowledge_base !== false);
     messages = (detail.messages || []).map(item => ({
       role: item.role,
       content: item.content,
@@ -724,6 +742,7 @@ async function openSession(sessionId) {
     showNotice(`无法打开该会话：${error.message}`);
   } finally {
     loadingSession = false;
+    setBusy(false);
     renderSessions();
   }
 }
@@ -762,11 +781,12 @@ $('composer').onsubmit = async (event) => {
   setBusy(true);
   question.value = '';
   autosize();
-  const fileId = scope.value;
+  const useKnowledgeBase = knowledgeSwitch.checked;
+  const fileId = useKnowledgeBase ? scope.value : '';
   const history = messages.slice(-6).map(({role, content}) => ({role, content}));
   clearNotices();
   addMessage('user', text);
-  const {message, bubble} = addMessage('assistant', '正在检索并生成回答…');
+  const {message, bubble} = addMessage('assistant', useKnowledgeBase ? '正在检索并生成回答…' : '正在生成回答…');
   try {
     const result = await api('/api/query', {
       method: 'POST',
@@ -774,6 +794,7 @@ $('composer').onsubmit = async (event) => {
       body: JSON.stringify({
         question: text,
         history,
+        use_knowledge_base: useKnowledgeBase,
         file_id: fileId || null,
         session_id: currentSessionId
       })
@@ -839,6 +860,13 @@ scope.onchange = () => {
   if (messages.length) {
     startNewSession('已切换检索范围，已开启新对话；之前的问答保存在左侧历史会话中。');
   }
+};
+
+knowledgeSwitch.onchange = () => {
+  setKnowledgeMode(knowledgeSwitch.checked);
+  const notice = messages.length ? '已切换问答模式并开启新对话，之前的问答保存在历史会话中。' : undefined;
+  startNewSession(notice);
+  knowledgeSwitch.focus();
 };
 
 $('filter').oninput = renderFiles;

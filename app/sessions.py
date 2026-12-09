@@ -1,4 +1,4 @@
-"""历史会话持久化：用 SQLite 保存对话、引用来源与检索范围。
+"""历史会话持久化：用 SQLite 保存对话、问答模式、引用来源与检索范围。
 
 数据落在 DATA_DIR/sessions.db，随 data 目录一起挂载/备份。
 会话在第一次提问成功后才创建，避免产生空会话。
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id         TEXT PRIMARY KEY,
     title      TEXT NOT NULL,
     file_id    TEXT,
+    use_knowledge_base INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -65,6 +66,10 @@ class SessionStore:
         self._lock = threading.Lock()
         with self._db() as conn:
             conn.executescript(_SCHEMA)
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+            if "use_knowledge_base" not in columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN use_knowledge_base INTEGER NOT NULL DEFAULT 1")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -85,7 +90,7 @@ class SessionStore:
         with self._lock, self._db() as conn:
             rows = conn.execute(
                 """
-                SELECT s.id, s.title, s.file_id, s.created_at, s.updated_at,
+                SELECT s.id, s.title, s.file_id, s.use_knowledge_base, s.created_at, s.updated_at,
                        (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
                        (SELECT m.content FROM messages m WHERE m.session_id = s.id
                          ORDER BY m.id DESC LIMIT 1) AS preview
@@ -98,7 +103,7 @@ class SessionStore:
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         with self._lock, self._db() as conn:
             row = conn.execute(
-                "SELECT id, title, file_id, created_at, updated_at FROM sessions WHERE id = ?",
+                "SELECT id, title, file_id, use_knowledge_base, created_at, updated_at FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
             if row is None:
@@ -136,6 +141,7 @@ class SessionStore:
             "id": session_id,
             "title": _clean_title(title),
             "file_id": file_id,
+            "use_knowledge_base": True,
             "created_at": now,
             "updated_at": now,
             "message_count": 0,
@@ -165,8 +171,10 @@ class SessionStore:
         answer: str,
         sources: Optional[List[Dict[str, Any]]] = None,
         file_id: Optional[str] = None,
+        *,
+        use_knowledge_base: bool = True,
     ) -> Dict[str, Any]:
-        """写入一轮问答；session_id 为空或已不存在时自动新建会话。"""
+        """写入一轮问答。没有对应模式的会话时自动新建。"""
         now = time.time()
         payload = json.dumps(sources or [], ensure_ascii=False)
         with self._lock, self._db() as conn:
@@ -174,16 +182,17 @@ class SessionStore:
             if session_id:
                 exists = (
                     conn.execute(
-                        "SELECT 1 FROM sessions WHERE id = ?", (session_id,)
+                        "SELECT 1 FROM sessions WHERE id = ? AND use_knowledge_base = ?",
+                        (session_id, use_knowledge_base),
                     ).fetchone()
                     is not None
                 )
             if not exists:
                 session_id = uuid4().hex
                 conn.execute(
-                    "INSERT INTO sessions (id, title, file_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    (session_id, _title_from_question(question), file_id, now, now),
+                    "INSERT INTO sessions (id, title, file_id, use_knowledge_base, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (session_id, _title_from_question(question), file_id, use_knowledge_base, now, now),
                 )
             else:
                 conn.execute(
@@ -211,7 +220,7 @@ class SessionStore:
             self._prune(conn)
             row = conn.execute(
                 """
-                SELECT s.id, s.title, s.file_id, s.created_at, s.updated_at,
+                SELECT s.id, s.title, s.file_id, s.use_knowledge_base, s.created_at, s.updated_at,
                        (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
                        (SELECT m.content FROM messages m WHERE m.session_id = s.id
                          ORDER BY m.id DESC LIMIT 1) AS preview
@@ -243,6 +252,7 @@ class SessionStore:
             "id": row["id"],
             "title": row["title"],
             "file_id": row["file_id"],
+            "use_knowledge_base": bool(row["use_knowledge_base"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "message_count": (

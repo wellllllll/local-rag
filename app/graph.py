@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 from time import perf_counter
 from typing import Any, TypedDict
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 
@@ -40,8 +41,17 @@ def _format_history(history: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def call_llm(llm: ChatOpenAI, system: str, user: str) -> str:
-    resp = llm.invoke([SystemMessage(content=system), HumanMessage(content=user)])
+def call_llm(
+    llm: ChatOpenAI, system: str, user: str, *, history: Sequence[dict[str, str]] = ()
+) -> str:
+    messages = [SystemMessage(content=system)]
+    history_roles = {"user": HumanMessage, "assistant": AIMessage}
+    for item in history[-6:]:
+        message_type = history_roles.get(item.get("role", ""))
+        if message_type is not None:
+            messages.append(message_type(content=item.get("content", "")[:1200]))
+    messages.append(HumanMessage(content=user))
+    resp = llm.invoke(messages)
     content = resp.content
     if isinstance(content, list):
         content = "".join(
