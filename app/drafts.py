@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Optional
+
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,7 +20,7 @@ PENDING = "> **待确认**：当前检索范围内缺少足以支撑本节的资
 
 class OutlineRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=160)
-    file_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    file_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     requirements: str = Field(default="", max_length=1000)
 
     @field_validator("topic", mode="before")
