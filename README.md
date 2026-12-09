@@ -12,6 +12,7 @@ app/
   ingest.py       txt/md/pdf/docx/csv/xlsx/html 解析与切片
   cleaning.py     范式化、结构保真、质量门禁、指纹与近重复判定
   graph.py        LangGraph 问答流程
+  model_config.py 页面模型配置的持久化与覆盖逻辑
   sessions.py     历史会话持久化（SQLite）
   main.py         FastAPI 服务与接口
   static/         内置 Web 界面
@@ -35,7 +36,7 @@ docker compose up -d --build
 
 打开 `http://服务器IP:8000`。
 
-左侧是导航与历史会话，右侧是主内容区。通过导航可打开「问答」「资料库」和「生成文档」，地址栏参数 `?view=library` 和 `?view=draft` 分别直达资料库和文档生成页。
+左侧是导航与历史会话，右侧是主内容区。通过导航可打开「问答」「资料库」「生成文档」和「模型设置」，地址栏参数 `?view=library`、`?view=draft` 和 `?view=model` 可直达对应页面。
 
 **问答页**
 
@@ -56,11 +57,25 @@ docker compose up -d --build
 - 确认大纲后逐章检索和生成。点击正文中的引用可查看对应资料片段，缺少证据的章节会标为「待确认」。
 - 支持在线编辑 Markdown 和下载带参考来源的 `.md` 文件。草稿保存在当前页面，刷新前请先下载。
 
+**模型设置页**
+
+- 在「模型列表」点「新增」，填写 OpenAI 兼容网关基地址、模型 ID 和该模型的 API Key。可填写显示名称，并在「高级参数」设置 Temperature 和请求超时。留空时分别使用模型默认温度和服务默认超时。
+- 「测试连接」会发一次最小对话请求，可以在保存前验证表单。「保存配置」将模型加入列表，点击「启用此模型」后即时切换。编辑当前使用的模型时，「保存并应用」会即时更新运行配置。
+- 每份配置独立保存 API Key。只有编辑同一份配置且网关和模型 ID 都保持原值时，才可留空沿用该配置的 Key。页面只显示是否已设置密钥。
+- 从顶部可切回启动时读取的 `.env` 默认模型，已保存的配置仍可再次启用。旧版单模型页面配置会作为一条已保存的模型继续使用。
+- 当前模型由同一服务的所有使用者共享，用于问答、查询改写和重排、文档生成。模型列表与密钥持久化于 `data/model_config.json`。嵌入模型仍由 `.env` 配置。
+
 ## 模型配置
+
+### 页面配置
+
+打开「模型设置」管理和切换模型。新配置可先保存，再按需启用。
+
+### 环境变量配置
 
 在 `.env` 中填写 OpenAI 兼容网关的基地址 `LLM_BASE_URL`、模型 ID `LLM_MODEL` 和密钥 `LLM_API_KEY`。客户端会在基地址后自动拼接 `/chat/completions`。
 
-配置未完成时，服务仍支持上传文档，问答接口会提示补齐配置。填好后重启服务即可。
+配置未完成时，服务仍支持上传文档，问答接口会提示补齐配置。填好后重启服务即可；如果当前启用了页面模型，可在模型设置页切换到 .env 默认模型。
 
 ### 嵌入模型
 
@@ -78,7 +93,13 @@ docker compose up -d --build
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | 模型、嵌入方案、分块数、会话数等状态 |
+| GET | `/api/health` | 模型、嵌入方案、分块数、会话数等状态，`llm_source` 标明配置来源（`page` / `env`） |
+| GET | `/api/model-config` | 当前模型、环境默认模型及已保存列表，密钥仅返回设置状态 |
+| PUT | `/api/model-config` | 创建或更新模型配置。传 `id` 更新已有配置，`activate: false` 仅保存，返回 `saved_id` |
+| DELETE | `/api/model-config` | 切回环境默认模型，保留模型列表 |
+| POST | `/api/model-config/{profile_id}/activate` | 启用已保存的模型 |
+| DELETE | `/api/model-config/{profile_id}` | 删除尚未启用的模型配置 |
+| POST | `/api/model-config/test` | 用表单中的配置测试连通性，不写入配置，返回 `{"ok": true/false, "message": "..."}` |
 | POST | `/api/upload` | multipart 上传文档，返回 file_id 与分块数 |
 | GET | `/api/documents` | 已入库文件列表，含 `chunks`、`size`、`uploaded_at` |
 | DELETE | `/api/documents/{file_id}` | 删除文件及其向量 |
@@ -127,7 +148,7 @@ ssh root@<IP> 'vi /opt/private-rag/.env'      # 填 LLM_API_KEY
 ssh root@<IP> 'docker restart private-rag'    # .env 是挂载文件，重启后自动生效
 ```
 
-验证 Key 是否生效：`curl http://<IP>:8000/api/health` 中 `llm_ready` 应为 `true`。
+验证 Key 是否生效：`curl http://<IP>:8000/api/health` 中 `llm_ready` 应为 `true`。若 `llm_source` 为 `page`，说明模型由页面配置控制，改 `.env` 不会生效，可在「模型设置」页切回默认模型，或编辑当前页面模型。
 
 ## 入库清洗
 

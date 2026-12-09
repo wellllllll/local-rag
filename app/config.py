@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = Path(os.getenv("ENV_FILE", str(BASE_DIR / ".env")))
@@ -26,6 +27,12 @@ QUARANTINE_DIR = DATA_DIR / "quarantine"
 
 for _d in (UPLOAD_DIR, CHROMA_DIR, QUARANTINE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+def normalize_base_url(value: str) -> str:
+    """统一网关地址格式，OpenAI 兼容客户端会在其后拼接 /chat/completions。"""
+    base = (value or "").strip()
+    return base + "/" if base and not base.endswith("/") else base
 
 
 def _get(name: str, default: str = "") -> str:
@@ -88,18 +95,17 @@ class Settings:
     clean_ocr_enabled: bool
     clean_ocr_lang: str
 
+    llm_temperature: Optional[float] = 0.2
+    llm_retrieval_temperature: Optional[float] = 0
+
     @property
     def llm_ready(self) -> bool:
         return bool(self.llm_base_url and self.llm_api_key and self.llm_model)
 
 
 def load_settings() -> Settings:
-    base = _get("LLM_BASE_URL")
-    if base and not base.endswith("/"):
-        base += "/"
-    emb_base = _get("EMBEDDING_BASE_URL") or base
-    if emb_base and not emb_base.endswith("/"):
-        emb_base += "/"
+    base = normalize_base_url(_get("LLM_BASE_URL"))
+    emb_base = normalize_base_url(_get("EMBEDDING_BASE_URL") or base)
 
     return Settings(
         llm_base_url=base,

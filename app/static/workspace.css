@@ -172,6 +172,35 @@ dialog p { margin: 9px 0; overflow-wrap: anywhere; }
   .page-heading { flex-direction: column; align-items: flex-start; }
 }
 
+/* ------------------------------ 模型设置 ------------------------------ */
+.view-model { overflow: auto; }
+.model-body { max-width: 1050px; display: grid; gap: 14px; }
+.model-active, .model-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.model-active { border-left: 3px solid var(--green); }
+.model-active :is(h3, p) { overflow-wrap: anywhere; }
+.model-layout { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(0, 2fr); align-items: start; gap: 14px; }
+.model-list, .model-card { display: grid; gap: 10px; }
+.model-list { margin-top: 14px; }
+.model-list button { display: grid; gap: 4px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.model-list button[aria-pressed="true"] { border-color: var(--green); background: var(--wash); }
+.model-list small { font-size: 12px; font-weight: 400; }
+.model-key-field { display: flex; gap: 8px; }
+.model-key-field button { flex: none; }
+.model-advanced { margin: 8px 0; padding-block: 10px; border-block: 1px solid var(--line); }
+.model-advanced summary { cursor: pointer; }
+.model-parameters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 8px; }
+.model-parameters label { display: block; margin-bottom: 5px; }
+.model-actions { margin-top: 5px; }
+#model-delete { color: var(--danger); }
+@media (max-width: 700px) {
+  .model-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .nav { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#model-status.error { color: var(--danger); }
+#model-status.ok { color: var(--green); }
+
 /* ------------------------------ 文档生成 ------------------------------ */
 .view-draft { overflow: auto; }
 .draft-body { max-width: 880px; display: grid; gap: 18px; }

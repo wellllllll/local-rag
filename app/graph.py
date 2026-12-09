@@ -50,14 +50,18 @@ def call_llm(llm: ChatOpenAI, system: str, user: str) -> str:
     return str(content).strip()
 
 
-def build_chat_model(settings: Settings, *, retrieval: bool = False) -> ChatOpenAI:
+def build_chat_model(
+    settings: Settings, *, retrieval: bool = False, connection_test: bool = False
+) -> ChatOpenAI:
+    temperature = settings.llm_retrieval_temperature if retrieval else settings.llm_temperature
+    short_request = retrieval or connection_test
     return ChatOpenAI(
         model=settings.llm_model,
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key or "EMPTY",
-        temperature=0 if retrieval else 0.2,
-        timeout=min(settings.request_timeout, 20) if retrieval else settings.request_timeout,
-        max_retries=0 if retrieval else 1,
+        temperature=temperature,
+        timeout=min(settings.request_timeout, 20) if short_request else settings.request_timeout,
+        max_retries=0 if short_request else 1,
     )
 
 

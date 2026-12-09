@@ -30,6 +30,10 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h7l3 3v12H5zM12 2.5v4h3M7.5 10h5m-5 3h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           <span>生成文档</span>
         </button>
+        <button class="nav-item" type="button" data-view="model">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="7" cy="5" r="2" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="10" r="2" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="15" r="2" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/></svg>
+          <span>模型设置</span>
+        </button>
       </nav>
       <button class="new-chat" id="new-chat" type="button">＋ 新对话</button>
       <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-expanded="false" aria-controls="history-panel">
@@ -152,6 +156,76 @@
             <article id="draft-preview" class="draft-preview" aria-label="草稿预览"></article>
             <div id="draft-sources" class="sources" aria-label="参考来源"></div>
           </section>
+        </div>
+      </section>
+
+      <section class="view view-model" id="view-model" aria-labelledby="model-title" hidden>
+        <header class="page-heading">
+          <div>
+            <h2 id="model-title">模型设置</h2>
+            <p>管理问答和文档生成使用的模型连接</p>
+          </div>
+        </header>
+        <div class="library-body model-body">
+          <section class="draft-card model-active" aria-labelledby="model-active-title">
+            <div>
+              <p id="model-active-title" class="draft-hint">当前使用</p>
+              <h3 id="model-source">正在读取配置…</h3>
+              <p id="model-active-detail" class="draft-hint"></p>
+            </div>
+            <button id="model-reset" class="secondary" type="button" hidden>切换到 .env 默认模型</button>
+          </section>
+          <div class="model-layout">
+            <section class="draft-card model-list-card" aria-labelledby="model-list-title">
+              <div class="model-section-heading">
+                <h3 id="model-list-title">模型列表</h3>
+                <button id="model-new" class="secondary" type="button" disabled>＋ 新增</button>
+              </div>
+              <div id="model-list" class="model-list"></div>
+            </section>
+            <form id="model-form" class="draft-card model-card">
+              <div class="model-section-heading">
+                <h3 id="model-form-title">新增模型</h3>
+                <span class="draft-hint">OpenAI 兼容</span>
+              </div>
+              <fieldset id="model-fields" disabled>
+                <label for="model-label">显示名称 <span class="draft-hint">可选</span></label>
+                <input id="model-label" type="text" maxlength="80" placeholder="例如 团队网关 · Qwen" autocomplete="off">
+                <label for="model-base-url">网关基地址</label>
+                <input id="model-base-url" type="url" required maxlength="500" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" aria-describedby="model-url-hint">
+                <p class="draft-hint" id="model-url-hint">填写 API 基地址，服务会自动拼接 /chat/completions。</p>
+                <label for="model-name">模型 ID</label>
+                <input id="model-name" type="text" required maxlength="200" placeholder="例如 qwen-plus" autocomplete="off" spellcheck="false">
+                <label for="model-api-key">API Key</label>
+                <div class="model-key-field">
+                  <input id="model-api-key" type="password" required maxlength="500" autocomplete="new-password" aria-describedby="model-key-hint">
+                  <button id="model-key-toggle" class="secondary" type="button" aria-controls="model-api-key">显示</button>
+                </div>
+                <p class="draft-hint" id="model-key-hint">填写该模型使用的密钥。</p>
+                <details class="model-advanced">
+                  <summary>高级参数</summary>
+                  <div class="model-parameters">
+                    <div>
+                      <label for="model-temperature">Temperature</label>
+                      <input id="model-temperature" type="number" min="0" max="2" step="any" placeholder="模型默认值">
+                    </div>
+                    <div>
+                      <label for="model-timeout">超时（秒）</label>
+                      <input id="model-timeout" type="number" min="1" max="300" step="any" placeholder="系统默认值">
+                    </div>
+                  </div>
+                </details>
+                <div class="draft-actions model-actions">
+                  <button id="model-test" class="secondary" type="button">测试连接</button>
+                  <button id="model-save" class="send" type="submit">保存配置</button>
+                  <button id="model-activate" class="secondary" type="button" hidden>启用此模型</button>
+                  <button id="model-delete" class="secondary" type="button" hidden>删除</button>
+                </div>
+              </fieldset>
+              <p id="model-status" class="draft-hint" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <p class="draft-hint">切换会影响本服务的问答、检索改写与重排、文档生成。嵌入模型由 .env 管理。</p>
         </div>
       </section>
     </main>

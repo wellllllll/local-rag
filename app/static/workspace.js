@@ -61,7 +61,7 @@ function syncUrl() {
 }
 
 function setView(next) {
-  const views = ['chat', 'library', 'draft'];
+  const views = ['chat', 'library', 'draft', 'model'];
   view = views.includes(next) ? next : 'chat';
   for (const name of views) $('view-' + name).hidden = view !== name;
   for (const item of document.querySelectorAll('.nav-item')) {
@@ -76,6 +76,211 @@ function setView(next) {
     question.focus();
   }
 }
+
+/* ------------------------------ 模型设置 ------------------------------ */
+
+let modelConfigs = null;
+let selectedModel = null;
+let savedModelForm = '';
+let modelBusy = false;
+
+function modelPayload() {
+  return {
+    id: selectedModel?.id ?? null,
+    label: $('model-label').value.trim(),
+    base_url: $('model-base-url').value.trim().replace(/\/+$/, ''),
+    model: $('model-name').value.trim(),
+    api_key: $('model-api-key').value.trim(),
+    temperature: $('model-temperature').value === '' ? null : $('model-temperature').valueAsNumber,
+    timeout: $('model-timeout').value === '' ? null : $('model-timeout').valueAsNumber,
+    activate: false
+  };
+}
+
+function setModelStatus(message, kind = '') {
+  const status = $('model-status');
+  status.textContent = message;
+  status.classList.toggle('error', kind === 'error');
+  status.classList.toggle('ok', kind === 'ok');
+}
+
+function modelFormDirty() {
+  return savedModelForm !== JSON.stringify(modelPayload());
+}
+
+function syncModelActions() {
+  const payload = modelPayload();
+  const active = selectedModel && selectedModel.id === modelConfigs.active_id;
+  const sameConnection = selectedModel?.api_key_set &&
+    payload.base_url === selectedModel.base_url.replace(/\/+$/, '') &&
+    payload.model === selectedModel.model;
+  const key = $('model-api-key');
+  key.required = !sameConnection;
+  key.placeholder = sameConnection ? '留空保留此模型的密钥' : '输入该模型的 API Key';
+  $('model-key-hint').textContent = sameConnection
+    ? '此模型已保存密钥。填写新值可更新密钥。'
+    : '新增模型，或修改网关 / 模型 ID 时，请填写对应的密钥。';
+  $('model-save').textContent = active ? '保存并应用' : '保存配置';
+  $('model-activate').hidden = !selectedModel || active;
+  $('model-activate').disabled = modelFormDirty() || !selectedModel?.api_key_set;
+  $('model-delete').hidden = !selectedModel || active;
+}
+
+function renderModelList() {
+  const list = $('model-list');
+  list.replaceChildren();
+  for (const profile of modelConfigs.profiles) {
+    const active = profile.id === modelConfigs.active_id;
+    const button = element('button', 'secondary');
+    button.type = 'button';
+    button.disabled = modelBusy;
+    button.setAttribute('aria-pressed', String(profile.id === selectedModel?.id));
+    button.append(
+      element('strong', '', profile.label || profile.model),
+      element('small', 'draft-hint', [profile.label && profile.model, active && '使用中', !profile.api_key_set && '缺少密钥'].filter(Boolean).join(' · ') || profile.base_url)
+    );
+    button.onclick = () => {
+      if (profile.id !== selectedModel?.id && (!modelFormDirty() || confirm('放弃未保存的修改？'))) {
+        selectModel(profile);
+      }
+    };
+    list.append(button);
+  }
+  if (!modelConfigs.profiles.length) {
+    list.append(element('p', 'draft-hint', '还没有保存的模型，点击「新增」配置一个。'));
+  }
+}
+
+function selectModel(profile) {
+  selectedModel = profile;
+  $('model-form-title').textContent = profile ? '编辑模型' : '新增模型';
+  $('model-label').value = profile?.label || '';
+  $('model-base-url').value = profile?.base_url || '';
+  $('model-name').value = profile?.model || '';
+  $('model-temperature').value = profile?.temperature ?? '';
+  $('model-timeout').value = profile?.timeout ?? '';
+  $('model-api-key').value = '';
+  $('model-api-key').type = 'password';
+  $('model-key-toggle').textContent = '显示';
+  savedModelForm = JSON.stringify(modelPayload());
+  setModelStatus('');
+  renderModelList();
+  syncModelActions();
+}
+
+function renderModelConfigs(configs, selectedId) {
+  modelConfigs = configs;
+  const active = configs.profiles.find(profile => profile.id === configs.active_id);
+  $('model-source').textContent = active?.label || configs.model || '尚未配置';
+  $('model-active-detail').textContent = [
+    active ? '页面配置' : '环境变量 .env',
+    active?.label && active.model,
+    configs.base_url,
+    !configs.ready && '缺少连接配置'
+  ].filter(Boolean).join(' · ');
+  $('model-reset').hidden = !active;
+  const env = configs.environment;
+  $('model-reset').textContent = env.ready ? '切换到 .env 默认模型' : '停用页面模型';
+  const selected = selectedId === undefined
+    ? active || configs.profiles[0]
+    : configs.profiles.find(profile => profile.id === selectedId);
+  selectModel(selected ?? null);
+}
+
+function setModelBusy(busy) {
+  modelBusy = busy;
+  $('model-fields').disabled = busy || !modelConfigs;
+  $('model-new').disabled = busy || !modelConfigs;
+  $('model-reset').disabled = busy || !modelConfigs;
+  for (const button of $('model-list').querySelectorAll('button')) button.disabled = busy;
+}
+
+async function runModelAction(pending, failure, action) {
+  setModelBusy(true);
+  setModelStatus(pending);
+  try {
+    await action();
+  } catch (error) {
+    setModelStatus(`${failure}：${error.message}`, 'error');
+  } finally {
+    setModelBusy(false);
+  }
+}
+
+async function loadModelConfig() {
+  await runModelAction('正在读取…', '读取配置失败', async () => {
+    renderModelConfigs(await api('/api/model-config'));
+  });
+}
+
+function sendModelForm(path, method, payload) {
+  return api(path, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+}
+
+$('model-form').oninput = () => {
+  syncModelActions();
+  setModelStatus('');
+};
+
+$('model-new').onclick = () => {
+  if (selectedModel && (!modelFormDirty() || confirm('放弃未保存的修改？'))) selectModel(null);
+  $('model-label').focus();
+};
+
+$('model-key-toggle').onclick = () => {
+  const key = $('model-api-key');
+  key.type = key.type === 'password' ? 'text' : 'password';
+  $('model-key-toggle').textContent = key.type === 'password' ? '显示' : '隐藏';
+};
+
+$('model-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const payload = modelPayload();
+  await runModelAction('正在保存…', '保存失败', async () => {
+    const result = await sendModelForm('/api/model-config', 'PUT', payload);
+    renderModelConfigs(result, result.saved_id);
+    setModelStatus(result.active_id === result.saved_id ? '已保存并应用到当前模型。' : '已保存。点击「启用此模型」即可切换。', 'ok');
+    await refresh();
+  });
+};
+
+$('model-test').onclick = async () => {
+  if (!$('model-form').reportValidity()) return;
+  const payload = modelPayload();
+  await runModelAction('正在测试连接…', '测试失败', async () => {
+    const result = await sendModelForm('/api/model-config/test', 'POST', payload);
+    setModelStatus(result.message, result.ok ? 'ok' : 'error');
+  });
+};
+
+$('model-activate').onclick = async () => {
+  const id = selectedModel.id;
+  await runModelAction('正在切换…', '切换失败', async () => {
+    renderModelConfigs(await api(`/api/model-config/${encodeURIComponent(id)}/activate`, {method: 'POST'}), id);
+    setModelStatus('已切换当前模型。', 'ok');
+    await refresh();
+  });
+};
+
+$('model-reset').onclick = async () => {
+  if (!modelConfigs.environment.ready && !confirm('环境变量未配置完整，停用后问答和文档生成将不可用。继续吗？')) return;
+  if (modelFormDirty() && !confirm('放弃未保存的修改？')) return;
+  const id = selectedModel?.id;
+  await runModelAction('正在切换…', '切换失败', async () => {
+    renderModelConfigs(await api('/api/model-config', {method: 'DELETE'}), id);
+    setModelStatus('已切换到 .env 配置，已保存的模型仍可启用。', 'ok');
+    await refresh();
+  });
+};
+
+$('model-delete').onclick = async () => {
+  if (!confirm(`删除「${selectedModel.label || selectedModel.model}」及其保存的密钥？`)) return;
+  const id = selectedModel.id;
+  await runModelAction('正在删除…', '删除失败', async () => {
+    renderModelConfigs(await api(`/api/model-config/${encodeURIComponent(id)}`, {method: 'DELETE'}));
+    setModelStatus('模型配置已删除。', 'ok');
+  });
+};
 
 /* ------------------------------ 资料库 ------------------------------ */
 
@@ -174,7 +379,7 @@ async function refresh() {
     $('status').textContent = health.llm_ready ? '模型已配置' : '模型未配置';
     $('status-dot').dataset.state = health.llm_ready ? 'ready' : 'warning';
     $('system-info').replaceChildren(
-      element('p', '', `问答模型：${health.llm_model}`),
+      element('p', '', `问答模型：${health.llm_model}${health.llm_source === 'page' ? '（页面配置）' : ''}`),
       element('p', '', `向量索引：${health.embedding_model}`)
     );
     scope.replaceChildren(new Option('全部文档', ''), ...files.map(doc => new Option(doc.filename, doc.file_id)));
@@ -653,6 +858,7 @@ autosize();
   const requestedView = params.get('view');
   setView(requestedView);
   await refresh();
+  await loadModelConfig();
   await refreshSessions();
   const wanted = params.get('session');
   const initialView = view;

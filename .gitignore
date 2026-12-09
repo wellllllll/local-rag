@@ -12,5 +12,6 @@ data/chroma/*
 data/sessions.db
 data/sessions.db-wal
 data/sessions.db-shm
+data/model_config.json
 !data/uploads/.gitkeep
 !data/chroma/.gitkeep

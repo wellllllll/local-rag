@@ -6,20 +6,33 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Lock
 from typing import Any, Optional
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .config import QUARANTINE_DIR, UPLOAD_DIR, load_settings
+from .config import QUARANTINE_DIR, UPLOAD_DIR, Settings, load_settings
 from .drafts import OutlineRequest, SectionRequest, plan_outline, write_section
-from .graph import build_chat_model, build_graph
+from .graph import build_chat_model, build_graph, call_llm
 from .ingest import MAX_UPLOAD_BYTES, ingest_path_with_report, safe_filename, save_upload
+from .model_config import (
+    ModelConfig,
+    ModelConfigs,
+    apply_model_config,
+    build_model_config,
+    describe_model_configs,
+    load_model_configs,
+    save_model_configs,
+)
 from .sessions import SessionStore
 from .vectorstore import KnowledgeBase
 
@@ -30,18 +43,33 @@ logging.basicConfig(
 logger = logging.getLogger("rag.main")
 
 STATIC_DIR = Path(__file__).parent / "static"
+_config_lock = Lock()
+
+
+@dataclass(frozen=True)
+class ModelRuntime:
+    configs: ModelConfigs
+    settings: Settings
+    llm: Any = None
+    graph: Any = None
+
+
+def _build_model_runtime(app: FastAPI, configs: ModelConfigs) -> ModelRuntime:
+    settings = apply_model_config(app.state.env_settings, configs.find(configs.active_id))
+    if not settings.llm_ready:
+        return ModelRuntime(configs, settings)
+    llm = build_chat_model(settings)
+    return ModelRuntime(configs, settings, llm, build_graph(app.state.kb, llm, settings))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings = load_settings()
-    logger.info("初始化知识库，LLM=%s, base=%s", settings.llm_model, settings.llm_base_url)
-    kb = KnowledgeBase(settings)
-    app.state.settings = settings
-    app.state.kb = kb
+    env_settings = load_settings()
+    app.state.env_settings = env_settings
+    app.state.kb = KnowledgeBase(env_settings)
     app.state.sessions = SessionStore()
-    app.state.llm = build_chat_model(settings) if settings.llm_ready else None
-    app.state.graph = build_graph(kb, app.state.llm, settings) if app.state.llm else None
+    app.state.model_runtime = _build_model_runtime(app, load_model_configs())
+    logger.info("知识库已初始化，问答模型=%s", app.state.model_runtime.settings.llm_model)
     yield
 
 
@@ -65,8 +93,69 @@ class SessionRename(BaseModel):
     title: str = Field(min_length=1, max_length=60)
 
 
+class ModelConfigPayload(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=32)
+    label: str = Field(default="", max_length=80)
+    base_url: str = Field(default="", max_length=500)
+    api_key: str = Field(default="", max_length=500)
+    model: str = Field(default="", max_length=200)
+    temperature: Optional[float] = Field(default=None, ge=0, le=2)
+    timeout: Optional[float] = Field(default=None, ge=1, le=300)
+    activate: bool = True
+
+
+@app.exception_handler(RequestValidationError)
+async def _redact_config_validation(request, exc):
+    if request.url.path.startswith("/api/model-config"):
+        return JSONResponse(status_code=422, content={"detail": "请检查模型配置字段的格式和范围"})
+    return await request_validation_exception_handler(request, exc)
+
+
 def _sessions() -> SessionStore:
     return app.state.sessions
+
+
+def _model_status(runtime: ModelRuntime) -> dict[str, Any]:
+    return describe_model_configs(runtime.settings, runtime.configs, app.state.env_settings)
+
+
+def _get_profile(configs: ModelConfigs, profile_id: str) -> ModelConfig:
+    profile = configs.find(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    return profile
+
+
+def _resolve_payload(payload: ModelConfigPayload, configs: ModelConfigs) -> ModelConfig:
+    existing = _get_profile(configs, payload.id) if payload.id is not None else None
+    try:
+        return build_model_config(
+            payload.base_url, payload.model, payload.api_key, payload.label,
+            payload.temperature, payload.timeout, existing,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _commit_model_configs(configs: ModelConfigs) -> dict[str, Any]:
+    current = app.state.model_runtime
+    if configs.active_id == current.configs.active_id and (
+        configs.find(configs.active_id) == current.configs.find(current.configs.active_id)
+    ):
+        runtime = replace(current, configs=configs)
+    else:
+        try:
+            runtime = _build_model_runtime(app, configs)
+        except Exception as exc:
+            logger.warning("初始化候选模型失败：%s", type(exc).__name__)
+            raise HTTPException(status_code=422, detail="无法初始化模型，请检查连接参数") from exc
+    try:
+        save_model_configs(configs)
+    except OSError as exc:
+        logger.exception("保存页面模型配置失败")
+        raise HTTPException(status_code=500, detail="模型配置保存失败，请检查数据目录权限") from exc
+    app.state.model_runtime = runtime
+    return _model_status(runtime)
 
 
 def _check_session_id(session_id: str) -> None:
@@ -81,13 +170,15 @@ def index():
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    s: Any = app.state.settings
+    runtime = app.state.model_runtime
+    s = runtime.settings
     kb: KnowledgeBase = app.state.kb
     return {
         "status": "ok",
         "llm_ready": s.llm_ready,
         "llm_model": s.llm_model,
         "llm_base_url": s.llm_base_url,
+        "llm_source": "page" if runtime.configs.active_id else "env",
         "embedding_provider": kb.provider,
         "embedding_model": s.embedding_model if kb.provider == "api" else kb.provider,
         "collection": kb.collection_name,
@@ -95,6 +186,75 @@ def health() -> dict[str, Any]:
         "files": len(kb.list_files()),
         "sessions": len(app.state.sessions.list_sessions()),
     }
+
+
+@app.get("/api/model-config")
+def get_model_config() -> dict[str, Any]:
+    return _model_status(app.state.model_runtime)
+
+
+@app.put("/api/model-config")
+def update_model_config(payload: ModelConfigPayload) -> dict[str, Any]:
+    with _config_lock:
+        configs = app.state.model_runtime.configs
+        profile = _resolve_payload(payload, configs)
+        if payload.id is None:
+            profiles = (*configs.profiles, profile)
+        else:
+            profiles = tuple(profile if item.id == profile.id else item for item in configs.profiles)
+        active_id = profile.id if payload.activate else configs.active_id
+        status = _commit_model_configs(ModelConfigs(active_id, profiles))
+        return {**status, "saved_id": profile.id}
+
+
+@app.delete("/api/model-config")
+def reset_model_config() -> dict[str, Any]:
+    with _config_lock:
+        configs = app.state.model_runtime.configs
+        return _commit_model_configs(replace(configs, active_id=None))
+
+
+@app.post("/api/model-config/{profile_id}/activate")
+def activate_model_config(profile_id: str) -> dict[str, Any]:
+    with _config_lock:
+        configs = app.state.model_runtime.configs
+        profile = _get_profile(configs, profile_id)
+        if not profile.api_key:
+            raise HTTPException(status_code=422, detail="请先为这个模型填写 API Key")
+        return _commit_model_configs(replace(configs, active_id=profile.id))
+
+
+@app.delete("/api/model-config/{profile_id}")
+def delete_model_config(profile_id: str) -> dict[str, Any]:
+    with _config_lock:
+        configs = app.state.model_runtime.configs
+        _get_profile(configs, profile_id)
+        if profile_id == configs.active_id:
+            raise HTTPException(status_code=409, detail="请先切换到其他模型，再删除此配置")
+        profiles = tuple(profile for profile in configs.profiles if profile.id != profile_id)
+        return _commit_model_configs(replace(configs, profiles=profiles))
+
+
+@app.post("/api/model-config/test")
+def test_model_config(payload: ModelConfigPayload) -> dict[str, Any]:
+    profile = _resolve_payload(payload, app.state.model_runtime.configs)
+    settings = apply_model_config(app.state.env_settings, profile)
+    try:
+        llm = build_chat_model(settings, connection_test=True)
+        reply = call_llm(llm, "你是对话连通性测试助手。", "请只回复 OK。")
+    except Exception as exc:
+        logger.warning("模型连通性测试失败：%s", type(exc).__name__)
+        status = getattr(exc, "status_code", None)
+        detail = {
+            401: "网关未接受此 API Key",
+            403: "此 API Key 可能没有模型访问权限",
+            404: "请检查网关地址或模型 ID",
+            429: "网关返回限流或额度不足，请稍后再试",
+        }.get(status, "请检查网关地址、模型 ID、请求参数和网络")
+        return {"ok": False, "message": f"连接失败，{detail}。"}
+    if not reply:
+        return {"ok": False, "message": "网关已响应，但模型未返回文本。"}
+    return {"ok": True, "message": "连接测试通过，模型已返回文本。"}
 
 
 @app.get("/api/documents")
@@ -130,7 +290,7 @@ def index_upload(content: bytes, display_name: str) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         chunks, report = ingest_path_with_report(
-            path, file_id, display_name, app.state.settings, source_hash
+            path, file_id, display_name, app.state.env_settings, source_hash
         )
     except Exception as exc:
         path.unlink(missing_ok=True)
@@ -219,9 +379,9 @@ def delete_session(session_id: str) -> dict[str, Any]:
     return {"id": session_id, "deleted": True}
 
 
-def _check_draft_scope(file_id: str | None) -> None:
-    if app.state.llm is None:
-        raise HTTPException(status_code=503, detail="请先配置知识库的语言模型")
+def _check_draft_scope(file_id: str | None, runtime: ModelRuntime) -> None:
+    if runtime.llm is None:
+        raise HTTPException(status_code=503, detail="请先在「模型设置」页面配置语言模型")
     kb = app.state.kb
     if file_id and not kb.has_file(file_id):
         raise HTTPException(status_code=404, detail="所选资料已移除，请重新选择检索范围")
@@ -231,9 +391,10 @@ def _check_draft_scope(file_id: str | None) -> None:
 
 @app.post("/api/drafts/outline")
 def draft_outline(req: OutlineRequest) -> dict[str, list[str]]:
-    _check_draft_scope(req.file_id)
+    runtime = app.state.model_runtime
+    _check_draft_scope(req.file_id, runtime)
     try:
-        return {"sections": plan_outline(app.state.kb, app.state.llm, req)}
+        return {"sections": plan_outline(app.state.kb, runtime.llm, req)}
     except Exception as exc:
         logger.error("大纲生成失败：%s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="大纲生成失败，请重试或手动填写大纲") from exc
@@ -243,9 +404,10 @@ def draft_outline(req: OutlineRequest) -> dict[str, list[str]]:
 def draft_section(req: SectionRequest) -> dict[str, Any]:
     if req.section_index >= len(req.sections):
         raise HTTPException(status_code=422, detail="章节序号超出大纲范围")
-    _check_draft_scope(req.file_id)
+    runtime = app.state.model_runtime
+    _check_draft_scope(req.file_id, runtime)
     try:
-        return write_section(app.state.kb, app.state.llm, req)
+        return write_section(app.state.kb, runtime.llm, req)
     except Exception as exc:
         logger.error("第 %d 章生成失败：%s", req.section_index + 1, type(exc).__name__)
         raise HTTPException(status_code=502, detail="本章生成失败，请重试") from exc
@@ -256,10 +418,11 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=422, detail="请输入问题")
-    if app.state.graph is None:
+    runtime = app.state.model_runtime
+    if runtime.graph is None:
         raise HTTPException(
             status_code=503,
-            detail="请在 .env 中配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY 后重启服务",
+            detail="请先在「模型设置」页面配置网关地址、模型名称和 API Key",
         )
     request_id = uuid4().hex
     response.headers["X-Request-ID"] = request_id
@@ -273,7 +436,7 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
         "file_id": req.file_id,
     }
     try:
-        result = app.state.graph.invoke(state)
+        result = runtime.graph.invoke(state)
     except Exception as exc:
         logger.exception("request_id=%s 问答失败", request_id)
         raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
