@@ -136,6 +136,8 @@ python scripts/deploy_remote.py --host <IP> --user root --password '<密码>' --
 
 脚本会上传代码（不会覆盖服务器上的 `.env`），构建镜像并启动名为 `private-rag` 的容器，数据挂载在 `/opt/private-rag/data`。
 
+如果 HTTPS 模型网关需要通过宿主机回环地址上的 SOCKS 代理访问，在部署目录的 `.env` 中设置 `APP_NETWORK=host` 和 `HTTPS_PROXY=socks5h://127.0.0.1:18080`，端口按实际代理配置填写。两种 Bash 部署脚本都会读取网络模式。主机网络模式下应用直接监听宿主机的 8000 端口。
+
 如果服务器无法访问公网镜像仓库（本机环境即是如此），先在服务器上用内网 yum 源做一次基础镜像，再离线构建：
 
 ```bash

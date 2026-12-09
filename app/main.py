@@ -413,30 +413,36 @@ def _section_runtime(req: SectionRequest) -> ModelRuntime:
     return runtime
 
 
+def _model_error_reason(exc: Exception, *, context_limit: str) -> Optional[str]:
+    if isinstance(exc, APITimeoutError):
+        return "模型响应超时，可在「模型设置」中检查超时配置。"
+    if isinstance(exc, APIConnectionError):
+        return "无法连接模型网关，请检查网关地址、网络和代理配置。"
+    if isinstance(exc, APIStatusError):
+        if exc.status_code in (401, 403):
+            return "模型网关拒绝访问，请检查 API Key 和模型权限。"
+        if exc.status_code == 429:
+            return "模型网关已限流或额度不足，请稍后重试。"
+        if exc.code == "context_length_exceeded":
+            return context_limit
+        return f"模型网关返回 HTTP {exc.status_code}，请检查模型配置和网关日志。"
+    return None
+
+
 def _section_error(req: SectionRequest, request_id: str, stage: str, exc: Exception) -> str:
-    status = exc.status_code if isinstance(exc, APIStatusError) else None
     logger.error(
         "request_id=%s stage=%s chapter=%d error=%s upstream_status=%s",
-        request_id, stage, req.section_index + 1, type(exc).__name__, status,
+        request_id, stage, req.section_index + 1, type(exc).__name__,
+        exc.status_code if isinstance(exc, APIStatusError) else None,
     )
     if stage == "section_retrieval":
         reason = "检索章节资料失败，请检查知识库和嵌入服务。"
-    elif isinstance(exc, APITimeoutError):
-        reason = "模型响应超时，可在「模型设置」中检查超时配置。"
-    elif isinstance(exc, APIConnectionError):
-        reason = "无法连接模型网关，请检查网关地址和网络。"
-    elif status in (401, 403):
-        reason = "模型网关拒绝访问，请检查 API Key 和模型权限。"
-    elif status == 429:
-        reason = "模型网关已限流或额度不足，请稍后重试。"
-    elif isinstance(exc, APIStatusError) and exc.code == "context_length_exceeded":
-        reason = "章节输入超出模型的上下文限制，请缩小资料范围或调整章节。"
-    elif status is not None:
-        reason = f"模型网关返回 HTTP {status}，请检查模型配置和网关日志。"
     elif isinstance(exc, IncompleteSectionError):
         reason = "模型没有返回完整正文，请检查模型的输出限制后重试。"
     else:
-        reason = "章节生成异常，请根据请求编号查看服务日志。"
+        reason = _model_error_reason(
+            exc, context_limit="章节输入超出模型的上下文限制，请缩小资料范围或调整章节。",
+        ) or "章节生成异常，请根据请求编号查看服务日志。"
     return f"{reason} 请求编号 {request_id}"
 
 
@@ -519,8 +525,22 @@ def query(req: QueryRequest, response: Response) -> dict[str, Any]:
                 history=req.history,
             )}
     except Exception as exc:
-        logger.exception("request_id=%s 问答失败", request_id)
-        raise HTTPException(status_code=502, detail="问答服务暂时不可用，请稍后重试") from exc
+        reason = _model_error_reason(
+            exc, context_limit="输入超出模型的上下文限制，请缩短问题或开启新对话。",
+        )
+        if reason is None:
+            logger.exception("request_id=%s 问答失败", request_id)
+            reason = "问答服务暂时不可用，请稍后重试。"
+        else:
+            logger.warning(
+                "request_id=%s stage=query error=%s upstream_status=%s",
+                request_id, type(exc).__name__,
+                exc.status_code if isinstance(exc, APIStatusError) else None,
+            )
+        raise HTTPException(
+            status_code=502, detail=f"{reason} 请求编号 {request_id}",
+            headers={"X-Request-ID": request_id},
+        ) from exc
     answer = result.get("answer", "")
     sources = result.get("sources", [])
     session: Optional[dict[str, Any]] = None

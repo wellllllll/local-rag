@@ -22,6 +22,7 @@ if [ ! -f .env ]; then
 fi
 
 mkdir -p data/uploads data/chroma
+source scripts/container_network.sh
 
 cat > Dockerfile.layered <<EOF
 FROM ${BASE_IMAGE}
@@ -48,7 +49,7 @@ fi
 echo "==> 启动容器，端口 $PORT"
 docker run -d --name "$CONTAINER" \
   --restart unless-stopped \
-  -p "$PORT:8000" \
+  "${container_network_args[@]}" \
   -v "$(pwd)/.env:/app/.env:ro" \
   -v "$(pwd)/data:/app/data" \
   "$IMAGE"
@@ -58,7 +59,7 @@ docker ps --filter "name=$CONTAINER" --format "table {{.Names}}\t{{.Status}}\t{{
 
 echo "==> 健康检查"
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -sS -m 5 "http://127.0.0.1:$PORT/api/health"; then
+  if curl -fsS -m 5 "http://127.0.0.1:$PORT/api/health"; then
     echo
     exit 0
   fi

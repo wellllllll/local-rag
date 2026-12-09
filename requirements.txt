@@ -17,3 +17,4 @@ uvloop==0.21.0
 watchfiles==1.1.1
 websockets==15.0.1
 pysqlite3-binary==0.5.4
+socksio==1.0.0

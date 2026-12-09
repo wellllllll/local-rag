@@ -16,6 +16,7 @@ if [ ! -f .env ]; then
 fi
 
 mkdir -p data/uploads data/chroma
+source scripts/container_network.sh
 
 echo "==> 构建镜像 $IMAGE（基础镜像 $BASE_IMAGE）"
 docker build \
@@ -29,7 +30,7 @@ docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 echo "==> 启动容器，端口 $PORT"
 docker run -d --name "$CONTAINER" \
   --restart unless-stopped \
-  -p "$PORT:8000" \
+  "${container_network_args[@]}" \
   -v "$(pwd)/.env:/app/.env:ro" \
   -v "$(pwd)/data:/app/data" \
   "$IMAGE"
